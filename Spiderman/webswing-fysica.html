@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<title>Webswing-fysica — krachten op een swingend lichaam</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg: #0b0e13;
+    --bg-panel: #11151d;
+    --bg-panel-2: #161b25;
+    --grid: #232a38;
+    --text: #e7e5de;
+    --text-dim: #8a8f9c;
+    --accent-web: #d8a857;
+    --accent-web-bright: #f0c375;
+    --safe: #35d0ae;
+    --warn: #f5a623;
+    --danger: #ff5a3d;
+    --danger-deep: #d92b1f;
+    --radius: 10px;
+    --focus: #f0c375;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:
+      radial-gradient(1200px 600px at 15% -10%, #141a24 0%, transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:'Space Grotesk', sans-serif;
+    min-height:100vh;
+    padding:28px 20px 40px;
+  }
+  .wrap{max-width:1180px;margin:0 auto;}
+
+  header{margin-bottom:20px;}
+  .eyebrow{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px;
+    letter-spacing:0.14em;
+    text-transform:uppercase;
+    color:var(--accent-web);
+    margin:0 0 6px;
+  }
+  h1{
+    font-size:clamp(22px, 3.2vw, 32px);
+    font-weight:700;
+    margin:0 0 6px;
+    letter-spacing:-0.01em;
+  }
+  .sub{
+    color:var(--text-dim);
+    font-size:14.5px;
+    max-width:640px;
+    line-height:1.5;
+    margin:0 0 18px;
+  }
+
+  .modes{
+    display:inline-flex;
+    background:var(--bg-panel);
+    border:1px solid var(--grid);
+    border-radius:999px;
+    padding:4px;
+    gap:4px;
+  }
+  .mode-btn{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12.5px;
+    letter-spacing:0.02em;
+    color:var(--text-dim);
+    background:transparent;
+    border:none;
+    padding:8px 16px;
+    border-radius:999px;
+    cursor:pointer;
+    transition:background .18s ease, color .18s ease;
+  }
+  .mode-btn.active{
+    background:var(--accent-web);
+    color:#1b1405;
+    font-weight:600;
+  }
+  .mode-btn:focus-visible, button:focus-visible, input:focus-visible{
+    outline:2px solid var(--focus);
+    outline-offset:2px;
+  }
+
+  main{
+    display:grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap:18px;
+    align-items:start;
+  }
+  @media (max-width: 860px){
+    main{grid-template-columns:1fr;}
+  }
+
+  .panel{
+    background:var(--bg-panel);
+    border:1px solid var(--grid);
+    border-radius:var(--radius);
+    padding:16px;
+  }
+
+  .scene-panel canvas{
+    width:100%;
+    height:420px;
+    display:block;
+    border-radius:6px;
+    background:
+      linear-gradient(var(--grid) 1px, transparent 1px) 0 0/100% 40px,
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/40px 100%,
+      #0d1119;
+    background-blend-mode: normal;
+    opacity:1;
+  }
+  @media (max-width:860px){
+    .scene-panel canvas{height:320px;}
+  }
+  .scene-caption{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    margin-top:10px;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11.5px;
+    color:var(--text-dim);
+  }
+  .scene-caption b{color:var(--text);font-weight:500;}
+
+  .group{margin-bottom:18px;}
+  .group:last-child{margin-bottom:0;}
+  .group-label{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11.5px;
+    letter-spacing:0.04em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    margin-bottom:8px;
+  }
+  .group-label span.val{
+    color:var(--accent-web-bright);
+    font-size:13px;
+    font-weight:600;
+    text-transform:none;
+    letter-spacing:0;
+  }
+
+  input[type=range]{
+    -webkit-appearance:none;
+    appearance:none;
+    width:100%;
+    height:4px;
+    border-radius:3px;
+    background:var(--grid);
+    outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;
+    width:16px;height:16px;border-radius:50%;
+    background:var(--accent-web);
+    border:2px solid #1b1405;
+    cursor:pointer;
+    box-shadow:0 0 0 3px rgba(216,168,87,0.18);
+    transition:transform .12s ease;
+  }
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.08);}
+  input[type=range]::-moz-range-thumb{
+    width:16px;height:16px;border-radius:50%;
+    background:var(--accent-web);
+    border:2px solid #1b1405;
+    cursor:pointer;
+  }
+
+  .readouts{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+    margin-top:18px;
+  }
+  .stat{
+    background:var(--bg-panel-2);
+    border:1px solid var(--grid);
+    border-radius:8px;
+    padding:10px 12px;
+  }
+  .stat-label{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:10.5px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--text-dim);
+    margin-bottom:4px;
+  }
+  .stat-value{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:19px;
+    font-weight:600;
+    color:var(--text);
+  }
+  .stat-value.accent-safe{color:var(--safe);}
+  .stat-value.accent-warn{color:var(--warn);}
+  .stat-value.accent-danger{color:var(--danger);}
+  .stat.status{grid-column:1 / -1;display:flex;align-items:center;justify-content:space-between;}
+  .status-badge{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    font-weight:600;
+    letter-spacing:0.04em;
+    padding:5px 10px;
+    border-radius:6px;
+  }
+  .status-badge.safe{background:rgba(53,208,174,0.14);color:var(--safe);}
+  .status-badge.warn{background:rgba(245,166,35,0.14);color:var(--warn);}
+  .status-badge.danger{background:rgba(255,90,61,0.14);color:var(--danger);}
+  .status-badge.deep{background:rgba(217,43,31,0.18);color:#ff6f63;}
+
+  .gauge-wrap{
+    margin-top:6px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+  }
+  .gauge-wrap svg{width:100%;max-width:280px;}
+  .gauge-footer{
+    display:flex;
+    justify-content:space-between;
+    width:100%;
+    max-width:280px;
+    margin-top:-6px;
+  }
+  .gauge-num{
+    font-family:'IBM Plex Mono', monospace;
+    font-size:26px;
+    font-weight:600;
+    text-align:center;
+  }
+  .gauge-unit{font-size:13px;color:var(--text-dim);font-weight:400;}
+
+  .replay-btn{
+    width:100%;
+    margin-top:12px;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12.5px;
+    letter-spacing:0.03em;
+    background:transparent;
+    color:var(--accent-web-bright);
+    border:1px solid var(--accent-web);
+    border-radius:7px;
+    padding:9px 12px;
+    cursor:pointer;
+    transition:background .15s ease;
+  }
+  .replay-btn:hover{background:rgba(216,168,87,0.10);}
+
+  footer{
+    margin-top:20px;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:11px;
+    line-height:1.6;
+    color:var(--text-dim);
+    border-top:1px solid var(--grid);
+    padding-top:14px;
+  }
+
+  .hidden{display:none !important;}
+
+  @media (prefers-reduced-motion: reduce){
+    * { scroll-behavior:auto !important; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Vervolg op de belastinganalyse</p>
+    <h1>Webswing-fysica</h1>
+    <p class="sub">Sleep aan de parameters om zelf te zien hoe massa, weblengte, valhoogte en rek de g-kracht en spankracht veranderen — en bij welk punt het menselijk lichaam het begeeft.</p>
+    <div class="modes" role="tablist" aria-label="Simulatiemodus">
+      <button class="mode-btn active" id="btnSwing" role="tab" aria-selected="true">Slingerbeweging</button>
+      <button class="mode-btn" id="btnCatch" role="tab" aria-selected="false">Vangmoment</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel scene-panel">
+      <canvas id="scene" aria-label="Animatie van de webswing"></canvas>
+      <div class="scene-caption">
+        <span id="captionLeft">ideale slinger · geen demping</span>
+        <span id="captionRight"><b id="phaseLabel">swingt</b></span>
+      </div>
+    </section>
+
+    <section class="panel controls-panel">
+
+      <div class="group">
+        <div class="group-label">Massa <span class="val" id="massVal">75 kg</span></div>
+        <input type="range" id="massSlider" min="40" max="120" step="1" value="75">
+      </div>
+
+      <div id="swingControls">
+        <div class="group">
+          <div class="group-label">Weblengte L <span class="val" id="lenVal">20 m</span></div>
+          <input type="range" id="lenSlider" min="5" max="50" step="1" value="20">
+        </div>
+        <div class="group">
+          <div class="group-label">Beginhoek (vanaf verticaal) <span class="val" id="angleVal">75°</span></div>
+          <input type="range" id="angleSlider" min="10" max="90" step="1" value="75">
+        </div>
+      </div>
+
+      <div id="catchControls" class="hidden">
+        <div class="group">
+          <div class="group-label">Valhoogte h <span class="val" id="heightVal">5.0 m</span></div>
+          <input type="range" id="heightSlider" min="0.5" max="15" step="0.1" value="5">
+        </div>
+        <div class="group">
+          <div class="group-label">Rekafstand d <span class="val" id="stretchVal">0.30 m</span></div>
+          <input type="range" id="stretchSlider" min="0" max="100" step="1" value="55">
+        </div>
+        <button class="replay-btn" id="replayBtn">↻ Opnieuw laten vallen</button>
+      </div>
+
+      <div class="gauge-wrap">
+        <svg id="gauge" viewBox="0 0 200 118"></svg>
+        <div class="gauge-num" id="gaugeNum">0.0<span class="gauge-unit"> g</span></div>
+      </div>
+
+      <div class="readouts">
+        <div class="stat">
+          <div class="stat-label">Snelheid</div>
+          <div class="stat-value" id="statV">0.0 m/s</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Piek g-kracht</div>
+          <div class="stat-value" id="statPeakG">0.0 g</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Spankracht (piek)</div>
+          <div class="stat-value" id="statForce">0 N</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Vereiste web-Ø</div>
+          <div class="stat-value" id="statDiameter">0.0 mm</div>
+        </div>
+        <div class="stat status">
+          <div class="stat-label">Status</div>
+          <span class="status-badge safe" id="statusBadge">VEILIG</span>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <footer>
+    model · pendulum: T = mg·cosθ + mLω² (ideale, ongedempte slinger, onafhankelijk van massa voor de beweging zelf)<br>
+    model · vangmoment: v = √(2gh), afremversnelling a = v²/(2d), F = m·a (constante-deceleratie benadering)<br>
+    materiaal · vereiste diameter uitgaande van draagkracht spinrag σ ≈ 1,1 GPa, cirkelvormige doorsnede · g = 9,81 m/s²
+  </footer>
+
+</div>
+
+<script>
+(function(){
+  const G = 9.81;
+  const SIGMA = 1.1e9; // Pa, dragline silk tensile strength (single strand estimate)
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- DOM ----------
+  const canvas = document.getElementById('scene');
+  const btnSwing = document.getElementById('btnSwing');
+  const btnCatch = document.getElementById('btnCatch');
+  const swingControls = document.getElementById('swingControls');
+  const catchControls = document.getElementById('catchControls');
+  const massSlider = document.getElementById('massSlider');
+  const lenSlider = document.getElementById('lenSlider');
+  const angleSlider = document.getElementById('angleSlider');
+  const heightSlider = document.getElementById('heightSlider');
+  const stretchSlider = document.getElementById('stretchSlider');
+  const replayBtn = document.getElementById('replayBtn');
+  const massVal = document.getElementById('massVal');
+  const lenVal = document.getElementById('lenVal');
+  const angleVal = document.getElementById('angleVal');
+  const heightVal = document.getElementById('heightVal');
+  const stretchVal = document.getElementById('stretchVal');
+  const statV = document.getElementById('statV');
+  const statPeakG = document.getElementById('statPeakG');
+  const statForce = document.getElementById('statForce');
+  const statDiameter = document.getElementById('statDiameter');
+  const statusBadge = document.getElementById('statusBadge');
+  const gaugeNum = document.getElementById('gaugeNum');
+  const captionLeft = document.getElementById('captionLeft');
+  const phaseLabel = document.getElementById('phaseLabel');
+
+  let mode = 'swing'; // 'swing' | 'catch'
+
+  // ---------- params ----------
+  const params = {
+    mass: 75,
+    L: 20,
+    angleDeg: 75,
+    h: 5,
+    d: 0.30
+  };
+
+  function stretchSliderToD(pct){
+    // log scale from 0.02m to 3m
+    const min = 0.02, max = 3.0;
+    return min * Math.pow(max/min, pct/100);
+  }
+  function dToStretchSlider(d){
+    const min = 0.02, max = 3.0;
+    return 100 * Math.log(d/min) / Math.log(max/min);
+  }
+
+  // ---------- swing state ----------
+  const swingState = { theta: params.angleDeg*Math.PI/180, omega: 0, peakG: 0, trail: [] };
+
+  // ---------- catch state ----------
+  const catchState = { phase:'fall', y:0, v:0, aConst:0, peakG:0, pulseT:-1 };
+
+  function resetSwing(){
+    swingState.theta = params.angleDeg*Math.PI/180;
+    swingState.omega = 0;
+    swingState.peakG = 0;
+    swingState.trail = [];
+  }
+  function resetCatch(){
+    catchState.phase='fall';
+    catchState.y=0;
+    catchState.v=0;
+    catchState.aConst=0;
+    catchState.peakG=0;
+    catchState.pulseT=-1;
+  }
+
+  // ---------- canvas sizing ----------
+  let cw=0, ch=0, ctx=null;
+  function fitCanvas(){
+    const dpr = window.devicePixelRatio || 1;
+    const rect = canvas.getBoundingClientRect();
+    cw = rect.width; ch = rect.height;
+    canvas.width = Math.round(cw*dpr);
+    canvas.height = Math.round(ch*dpr);
+    ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  new ResizeObserver(fitCanvas).observe(canvas);
+  window.addEventListener('resize', fitCanvas);
+
+  // ---------- gauge (SVG) ----------
+  const gaugeSvg = document.getElementById('gauge');
+  const GMAX = 60; // display cap
+  const bands = [
+    {from:0, to:3, color:'#35d0ae'},
+    {from:3, to:10, color:'#f5a623'},
+    {from:10, to:30, color:'#ff5a3d'},
+    {from:30, to:60, color:'#d92b1f'}
+  ];
+  function polar(cx,cy,r,angleDeg){
+    const a = (angleDeg-90) * Math.PI/180;
+    return { x: cx + r*Math.cos(a), y: cy + r*Math.sin(a) };
+  }
+  function arcPath(cx,cy,r,a0,a1){
+    const p0 = polar(cx,cy,r,a0);
+    const p1 = polar(cx,cy,r,a1);
+    const large = (a1-a0) <= 180 ? 0 : 1;
+    return `M ${p0.x} ${p0.y} A ${r} ${r} 0 ${large} 1 ${p1.x} ${p1.y}`;
+  }
+  function valToAngle(v){
+    const clamped = Math.max(0, Math.min(GMAX, v));
+    return -90 + (clamped/GMAX)*180;
+  }
+
+  function buildGauge(){
+    const cx=100, cy=104, r=82;
+    let svg = '';
+    bands.forEach(b=>{
+      const a0 = -90 + (b.from/GMAX)*180;
+      const a1 = -90 + (b.to/GMAX)*180;
+      svg += `<path d="${arcPath(cx,cy,r,a0,a1)}" stroke="${b.color}" stroke-width="10" fill="none" stroke-linecap="butt" opacity="0.85"/>`;
+    });
+    // ticks
+    for(let v=0; v<=GMAX; v+=10){
+      const a = -90 + (v/GMAX)*180;
+      const p1 = polar(cx,cy,r-13,a);
+      const p2 = polar(cx,cy,r-4,a);
+      svg += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="#5b6270" stroke-width="1.5"/>`;
+      const lp = polar(cx,cy,r-24,a);
+      svg += `<text x="${lp.x}" y="${lp.y+3}" font-family="IBM Plex Mono, monospace" font-size="8.5" fill="#8a8f9c" text-anchor="middle">${v}</text>`;
+    }
+    svg += `<line id="needle" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+18}" stroke="#e7e5de" stroke-width="2.5" stroke-linecap="round" transform="rotate(-90 ${cx} ${cy})"/>`;
+    svg += `<line id="peakNeedle" x1="${cx}" y1="${cy}" x2="${cx}" y2="${cy-r+8}" stroke="#ff5a3d" stroke-width="1.5" stroke-linecap="round" opacity="0.85" transform="rotate(-90 ${cx} ${cy})"/>`;
+    svg += `<circle cx="${cx}" cy="${cy}" r="5.5" fill="#e7e5de"/>`;
+    gaugeSvg.innerHTML = svg;
+  }
+  buildGauge();
+  const needleEl = document.getElementById('needle');
+  const peakNeedleEl = document.getElementById('peakNeedle');
+  function updateGauge(liveG, peakG){
+    const a1 = valToAngle(liveG);
+    const a2 = valToAngle(peakG);
+    needleEl.setAttribute('transform', `rotate(${a1} 100 104)`);
+    peakNeedleEl.setAttribute('transform', `rotate(${a2} 100 104)`);
+  }
+
+  // ---------- helpers ----------
+  function statusFor(g){
+    if(g < 3) return {label:'VEILIG', cls:'safe'};
+    if(g < 10) return {label:'ZWAAR', cls:'warn'};
+    if(g < 30) return {label:'GEVAARLIJK', cls:'danger'};
+    return {label:'DODELIJK', cls:'deep'};
+  }
+  function diameterMM(forceN){
+    const A = Math.max(forceN,0) / SIGMA; // m^2
+    const d = Math.sqrt(4*A/Math.PI); // m
+    return d*1000;
+  }
+  function fmt(n, dec){ return n.toLocaleString('nl-NL', {minimumFractionDigits:dec, maximumFractionDigits:dec}); }
+
+  function applyStats(v, liveG, peakG, forceAtPeak){
+    statV.textContent = fmt(v,1) + ' m/s';
+    statPeakG.textContent = fmt(peakG,1) + ' g';
+    statForce.textContent = Math.round(forceAtPeak).toLocaleString('nl-NL') + ' N';
+    statDiameter.textContent = fmt(diameterMM(forceAtPeak),1) + ' mm';
+    const s = statusFor(peakG);
+    statusBadge.textContent = s.label;
+    statusBadge.className = 'status-badge ' + s.cls;
+    gaugeNum.innerHTML = fmt(liveG,1) + '<span class="gauge-unit"> g</span>';
+    updateGauge(liveG, peakG);
+  }
+
+  // ---------- drawing: swing ----------
+  function drawSwing(){
+    ctx.clearRect(0,0,cw,ch);
+    const anchorX = cw*0.5, anchorY = ch*0.10;
+    const scale = (ch*0.82) / params.L;
+    const theta0 = params.angleDeg*Math.PI/180;
+
+    // guide arc
+    ctx.save();
+    ctx.strokeStyle = 'rgba(138,143,156,0.35)';
+    ctx.setLineDash([2,5]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    const rr = params.L*scale;
+    ctx.arc(anchorX, anchorY, rr, Math.PI/2 - theta0, Math.PI/2 + theta0);
+    ctx.stroke();
+    ctx.restore();
+
+    // trail
+    swingState.trail.forEach((p,i)=>{
+      const alpha = (i/swingState.trail.length) * 0.35;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(216,168,87,${alpha})`;
+      ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+      ctx.fill();
+    });
+
+    const bx = anchorX + params.L*scale*Math.sin(swingState.theta);
+    const by = anchorY + params.L*scale*Math.cos(swingState.theta);
+
+    // anchor mount
+    ctx.fillStyle = '#5b6270';
+    ctx.fillRect(anchorX-16, anchorY-8, 32, 8);
+
+    // web line
+    ctx.strokeStyle = 'var(--accent-web)';
+    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent-web').trim();
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(bx, by);
+    ctx.stroke();
+
+    // figure: head + lean body
+    const tangX = Math.cos(swingState.theta), tangY = -Math.sin(swingState.theta);
+    const dirSign = swingState.omega >= 0 ? 1 : -1;
+    ctx.strokeStyle = '#e7e5de';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - tangX*dirSign*16, by - tangY*dirSign*16);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.fillStyle = '#e7e5de';
+    ctx.arc(bx, by, 7, 0, Math.PI*2);
+    ctx.fill();
+
+    captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°`;
+    phaseLabel.textContent = 'swingt';
+  }
+
+  // ---------- drawing: catch ----------
+  function drawCatch(){
+    ctx.clearRect(0,0,cw,ch);
+    const anchorX = cw*0.5, anchorY = 26;
+    const totalSpan = Math.max(params.h + params.d, 1);
+    const scale = (ch - 60) / totalSpan;
+
+    ctx.fillStyle = '#5b6270';
+    ctx.fillRect(anchorX-16, anchorY-8, 32, 8);
+
+    const py = anchorY + catchState.y*scale;
+
+    // line: dashed while slack (fall), solid+glow while taut (stop/settled)
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(anchorX, py);
+    if(catchState.phase === 'fall'){
+      ctx.setLineDash([4,6]);
+      ctx.strokeStyle = 'rgba(216,168,87,0.55)';
+      ctx.lineWidth = 1.6;
+    } else {
+      ctx.setLineDash([]);
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent-web-bright').trim();
+      ctx.lineWidth = 2.6;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // catch pulse ring
+    if(catchState.pulseT >= 0){
+      const t = catchState.pulseT;
+      const catchY = anchorY + params.h*scale;
+      const radius = 6 + t*60;
+      const alpha = Math.max(0, 0.7 - t*1.1);
+      ctx.beginPath();
+      ctx.strokeStyle = `rgba(255,90,61,${alpha})`;
+      ctx.lineWidth = 2;
+      ctx.arc(anchorX, catchY, radius, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    // figure
+    ctx.beginPath();
+    ctx.fillStyle = '#e7e5de';
+    ctx.arc(anchorX, py, 7, 0, Math.PI*2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.strokeStyle = '#e7e5de';
+    ctx.lineWidth = 2.5;
+    ctx.moveTo(anchorX, py);
+    ctx.lineTo(anchorX, py-16);
+    ctx.stroke();
+
+    captionLeft.textContent = `h = ${fmt(params.h,1)} m · d = ${fmt(params.d,2)} m`;
+    phaseLabel.textContent = catchState.phase === 'fall' ? 'vrije val'
+      : catchState.phase === 'stop' ? 'afremmen'
+      : 'stilstand';
+  }
+
+  // ---------- physics: swing ----------
+  function pendDeriv(s){ return { theta: s.omega, omega: -(G/params.L)*Math.sin(s.theta) }; }
+  function rk4(dt){
+    const s = swingState;
+    const k1 = pendDeriv(s);
+    const s2 = { theta: s.theta + k1.theta*dt/2, omega: s.omega + k1.omega*dt/2 };
+    const k2 = pendDeriv(s2);
+    const s3 = { theta: s.theta + k2.theta*dt/2, omega: s.omega + k2.omega*dt/2 };
+    const k3 = pendDeriv(s3);
+    const s4 = { theta: s.theta + k3.theta*dt, omega: s.omega + k3.omega*dt };
+    const k4 = pendDeriv(s4);
+    s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
+    s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
+  }
+  function stepSwing(dt){
+    const sub = 4;
+    for(let i=0;i<sub;i++) rk4(dt/sub);
+
+    const v = Math.abs(params.L * swingState.omega);
+    const T = params.mass*G*Math.cos(swingState.theta) + params.mass*params.L*swingState.omega*swingState.omega;
+    const gforce = T/(params.mass*G);
+    if(gforce > swingState.peakG) swingState.peakG = gforce;
+
+    swingState.trail.push({
+      x: cw*0.5 + params.L*((ch*0.82)/params.L)*Math.sin(swingState.theta),
+      y: ch*0.10 + params.L*((ch*0.82)/params.L)*Math.cos(swingState.theta)
+    });
+    if(swingState.trail.length > 14) swingState.trail.shift();
+
+    applyStats(v, gforce, swingState.peakG, params.mass*G*(swingState.peakG));
+  }
+
+  // ---------- physics: catch ----------
+  function stepCatch(dt){
+    const s = catchState;
+    let liveG = 1; // resting apparent weight
+    let forceNow = params.mass*G;
+
+    if(s.phase === 'fall'){
+      s.v += G*dt;
+      s.y += s.v*dt;
+      liveG = 0; // weightlessness in free fall
+      forceNow = 0;
+      if(s.y >= params.h){
+        s.y = params.h;
+        s.aConst = (s.v*s.v) / (2*Math.max(params.d,0.001));
+        s.phase = 'stop';
+        s.pulseT = 0;
+      }
+    } else if(s.phase === 'stop'){
+      const a = s.aConst;
+      s.v -= a*dt;
+      s.y += s.v*dt;
+      liveG = a/G;
+      forceNow = params.mass*a;
+      if(s.v <= 0 || s.y >= params.h + params.d){
+        s.v = 0;
+        s.y = params.h + params.d;
+        s.phase = 'settled';
+      }
+    } else {
+      liveG = 1;
+      forceNow = params.mass*G;
+    }
+
+    if(s.pulseT >= 0){
+      s.pulseT += dt*1.4;
+      if(s.pulseT > 1) s.pulseT = -1;
+    }
+
+    if(liveG > s.peakG) s.peakG = liveG;
+    const peakForce = params.mass * G * s.peakG;
+    applyStats(Math.abs(s.v), liveG, s.peakG, peakForce);
+  }
+
+  // ---------- main loop ----------
+  let last = performance.now();
+  function loop(now){
+    let dt = Math.min((now-last)/1000, 0.033);
+    last = now;
+    if(mode === 'swing'){
+      stepSwing(dt);
+      drawSwing();
+    } else {
+      stepCatch(dt);
+      drawCatch();
+    }
+    requestAnimationFrame(loop);
+  }
+
+  function staticFrame(){
+    // reduced-motion fallback: compute a single representative instant
+    if(mode === 'swing'){
+      swingState.theta = 0; // bottom of swing = peak g moment
+      swingState.omega = Math.sqrt(2*G*params.L*(1-Math.cos(params.angleDeg*Math.PI/180)))/params.L;
+      const v = Math.abs(params.L*swingState.omega);
+      const T = params.mass*G + params.mass*params.L*swingState.omega*swingState.omega;
+      const g = T/(params.mass*G);
+      swingState.peakG = g;
+      drawSwing();
+      applyStats(v, g, g, T);
+    } else {
+      const v0 = Math.sqrt(2*G*params.h);
+      const a = (v0*v0)/(2*Math.max(params.d,0.001));
+      catchState.phase = 'settled';
+      catchState.y = params.h+params.d;
+      catchState.peakG = a/G;
+      drawCatch();
+      applyStats(0, a/G, a/G, params.mass*a);
+    }
+  }
+
+  // ---------- UI wiring ----------
+  function setMode(next){
+    mode = next;
+    btnSwing.classList.toggle('active', mode==='swing');
+    btnCatch.classList.toggle('active', mode==='catch');
+    btnSwing.setAttribute('aria-selected', mode==='swing');
+    btnCatch.setAttribute('aria-selected', mode==='catch');
+    swingControls.classList.toggle('hidden', mode!=='swing');
+    catchControls.classList.toggle('hidden', mode!=='catch');
+    resetSwing(); resetCatch();
+    if(reducedMotion) staticFrame();
+  }
+  btnSwing.addEventListener('click', ()=>setMode('swing'));
+  btnCatch.addEventListener('click', ()=>setMode('catch'));
+
+  massSlider.addEventListener('input', ()=>{
+    params.mass = +massSlider.value;
+    massVal.textContent = params.mass + ' kg';
+    if(reducedMotion) staticFrame();
+  });
+  lenSlider.addEventListener('input', ()=>{
+    params.L = +lenSlider.value;
+    lenVal.textContent = params.L + ' m';
+    resetSwing();
+    if(reducedMotion) staticFrame();
+  });
+  angleSlider.addEventListener('input', ()=>{
+    params.angleDeg = +angleSlider.value;
+    angleVal.textContent = params.angleDeg + '°';
+    resetSwing();
+    if(reducedMotion) staticFrame();
+  });
+  heightSlider.addEventListener('input', ()=>{
+    params.h = +heightSlider.value;
+    heightVal.textContent = fmt(params.h,1) + ' m';
+    resetCatch();
+    if(reducedMotion) staticFrame();
+  });
+  stretchSlider.addEventListener('input', ()=>{
+    params.d = stretchSliderToD(+stretchSlider.value);
+    stretchVal.textContent = fmt(params.d,2) + ' m';
+    resetCatch();
+    if(reducedMotion) staticFrame();
+  });
+  replayBtn.addEventListener('click', ()=>{
+    resetCatch();
+    if(reducedMotion) staticFrame();
+  });
+
+  // init labels
+  massVal.textContent = params.mass + ' kg';
+  lenVal.textContent = params.L + ' m';
+  angleVal.textContent = params.angleDeg + '°';
+  heightVal.textContent = fmt(params.h,1) + ' m';
+  stretchSlider.value = dToStretchSlider(params.d);
+  stretchVal.textContent = fmt(params.d,2) + ' m';
+
+  fitCanvas();
+  if(reducedMotion){
+    staticFrame();
+  } else {
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>

@@ -272,6 +272,50 @@
     padding-top:14px;
   }
 
+  .vector-toggle{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12.5px;
+    color:var(--text-dim);
+    background:var(--bg-panel);
+    border:1px solid var(--grid);
+    border-radius:999px;
+    padding:8px 16px 8px 12px;
+    cursor:pointer;
+    user-select:none;
+    margin-left:10px;
+    vertical-align:middle;
+  }
+  .vector-toggle input{
+    appearance:none;
+    -webkit-appearance:none;
+    width:30px;height:17px;
+    border-radius:999px;
+    background:var(--grid);
+    position:relative;
+    cursor:pointer;
+    outline:none;
+    transition:background .15s ease;
+    flex:none;
+  }
+  .vector-toggle input::before{
+    content:'';
+    position:absolute;
+    top:2px;left:2px;
+    width:13px;height:13px;
+    border-radius:50%;
+    background:var(--text-dim);
+    transition:transform .15s ease, background .15s ease;
+  }
+  .vector-toggle input:checked{background:rgba(216,168,87,0.35);}
+  .vector-toggle input:checked::before{
+    transform:translateX(13px);
+    background:var(--accent-web-bright);
+  }
+  .vector-toggle span.lbl{color:var(--text);}
+
   .hidden{display:none !important;}
 
   @media (prefers-reduced-motion: reduce){
@@ -285,11 +329,16 @@
   <header>
     <p class="eyebrow">Vervolg op de belastinganalyse</p>
     <h1>Webswing-fysica</h1>
-    <p class="sub">Sleep aan de parameters om zelf te zien hoe massa, weblengte, valhoogte en rek de g-kracht en spankracht veranderen — en bij welk punt het menselijk lichaam het begeeft.</p>
+    <p class="sub">Sleep aan de parameters om zelf te zien hoe massa, weblengte, snelheid, invalshoek en rek de g-kracht en spankracht veranderen — en bij welk punt het menselijk lichaam het begeeft.</p>
     <div class="modes" role="tablist" aria-label="Simulatiemodus">
       <button class="mode-btn active" id="btnSwing" role="tab" aria-selected="true">Slingerbeweging</button>
       <button class="mode-btn" id="btnCatch" role="tab" aria-selected="false">Vangmoment</button>
+      <button class="mode-btn" id="btnFlight" role="tab" aria-selected="false">In vlucht inschieten</button>
     </div>
+    <label class="vector-toggle" for="vectorToggle">
+      <input type="checkbox" id="vectorToggle">
+      <span class="lbl">Toon krachtvectoren</span>
+    </label>
   </header>
 
   <main>
@@ -308,11 +357,14 @@
         <input type="range" id="massSlider" min="40" max="120" step="1" value="75">
       </div>
 
-      <div id="swingControls">
+      <div id="lenGroup">
         <div class="group">
           <div class="group-label">Weblengte L <span class="val" id="lenVal">20 m</span></div>
           <input type="range" id="lenSlider" min="5" max="50" step="1" value="20">
         </div>
+      </div>
+
+      <div id="swingOnlyControls">
         <div class="group">
           <div class="group-label">Beginhoek (vanaf verticaal) <span class="val" id="angleVal">75°</span></div>
           <input type="range" id="angleSlider" min="10" max="90" step="1" value="75">
@@ -329,6 +381,22 @@
           <input type="range" id="stretchSlider" min="0" max="100" step="1" value="55">
         </div>
         <button class="replay-btn" id="replayBtn">↻ Opnieuw laten vallen</button>
+      </div>
+
+      <div id="flightControls" class="hidden">
+        <div class="group">
+          <div class="group-label">Aanvangssnelheid v₀ <span class="val" id="v0Val">10.0 m/s</span></div>
+          <input type="range" id="v0Slider" min="2" max="25" step="0.5" value="10">
+        </div>
+        <div class="group">
+          <div class="group-label">Hoek bij inschieten <span class="val" id="shootAngleVal">30°</span></div>
+          <input type="range" id="shootAngleSlider" min="0" max="90" step="1" value="30">
+        </div>
+        <div class="group">
+          <div class="group-label">Rek bij vangen <span class="val" id="flightStretchVal">0.30 m</span></div>
+          <input type="range" id="flightStretchSlider" min="0" max="100" step="1" value="55">
+        </div>
+        <button class="replay-btn" id="flightReplayBtn">↻ Opnieuw inschieten</button>
       </div>
 
       <div class="gauge-wrap">
@@ -365,6 +433,7 @@
   <footer>
     model · pendulum: T = mg·cosθ + mLω² (ideale, ongedempte slinger, onafhankelijk van massa voor de beweging zelf)<br>
     model · vangmoment: v = √(2gh), afremversnelling a = v²/(2d), F = m·a (constante-deceleratie benadering)<br>
+    model · inschieten tijdens vlucht: radiale snelheidscomponent (v₀·sinθ) wordt als schok geabsorbeerd, tangentiële component (v₀·cosθ) gaat door als startsnelheid van de swing<br>
     materiaal · vereiste diameter uitgaande van draagkracht spinrag σ ≈ 1,1 GPa, cirkelvormige doorsnede · g = 9,81 m/s²
   </footer>
 
@@ -380,19 +449,30 @@
   const canvas = document.getElementById('scene');
   const btnSwing = document.getElementById('btnSwing');
   const btnCatch = document.getElementById('btnCatch');
-  const swingControls = document.getElementById('swingControls');
+  const btnFlight = document.getElementById('btnFlight');
+  const vectorToggle = document.getElementById('vectorToggle');
+  const lenGroup = document.getElementById('lenGroup');
+  const swingOnlyControls = document.getElementById('swingOnlyControls');
   const catchControls = document.getElementById('catchControls');
+  const flightControls = document.getElementById('flightControls');
   const massSlider = document.getElementById('massSlider');
   const lenSlider = document.getElementById('lenSlider');
   const angleSlider = document.getElementById('angleSlider');
   const heightSlider = document.getElementById('heightSlider');
   const stretchSlider = document.getElementById('stretchSlider');
   const replayBtn = document.getElementById('replayBtn');
+  const v0Slider = document.getElementById('v0Slider');
+  const shootAngleSlider = document.getElementById('shootAngleSlider');
+  const flightStretchSlider = document.getElementById('flightStretchSlider');
+  const flightReplayBtn = document.getElementById('flightReplayBtn');
   const massVal = document.getElementById('massVal');
   const lenVal = document.getElementById('lenVal');
   const angleVal = document.getElementById('angleVal');
   const heightVal = document.getElementById('heightVal');
   const stretchVal = document.getElementById('stretchVal');
+  const v0Val = document.getElementById('v0Val');
+  const shootAngleVal = document.getElementById('shootAngleVal');
+  const flightStretchVal = document.getElementById('flightStretchVal');
   const statV = document.getElementById('statV');
   const statPeakG = document.getElementById('statPeakG');
   const statForce = document.getElementById('statForce');
@@ -402,7 +482,9 @@
   const captionLeft = document.getElementById('captionLeft');
   const phaseLabel = document.getElementById('phaseLabel');
 
-  let mode = 'swing'; // 'swing' | 'catch'
+  let mode = 'swing'; // 'swing' | 'catch' | 'flight'
+  let vectorsEnabled = false;
+  const VEC = { v:'#4fd1ff', gravity:'#f5a623', tension:'#ff5a3d' };
 
   // ---------- params ----------
   const params = {
@@ -410,7 +492,10 @@
     L: 20,
     angleDeg: 75,
     h: 5,
-    d: 0.30
+    d: 0.30,
+    v0: 10,
+    shootAngleDeg: 30,
+    eStretch: 0.30
   };
 
   function stretchSliderToD(pct){
@@ -429,6 +514,14 @@
   // ---------- catch state ----------
   const catchState = { phase:'fall', y:0, v:0, aConst:0, peakG:0, pulseT:-1 };
 
+  // ---------- flight-shoot state ----------
+  // Spider-Man arrives moving purely horizontally at v0 and shoots a web while
+  // at angle theta from vertical. Only the radial velocity component (v0*sinθ)
+  // gets arrested as a shock; the tangential component (v0*cosθ) survives as
+  // the initial swing speed. θ=0 (directly below the anchor) = perfect, shockless
+  // shot; θ=90° (level with the anchor) = worst case, all speed absorbed as shock.
+  const flightState = { phase:'swing', theta:0, omega:0, peakG:0, trail:[], shockPeakG:0, shockTimer:0, shockDuration:0, pulseT:-1, vRadial:0, vTangential:0 };
+
   function resetSwing(){
     swingState.theta = params.angleDeg*Math.PI/180;
     swingState.omega = 0;
@@ -442,6 +535,34 @@
     catchState.aConst=0;
     catchState.peakG=0;
     catchState.pulseT=-1;
+  }
+  function resetFlight(){
+    const theta0 = params.shootAngleDeg*Math.PI/180;
+    const vR = params.v0*Math.sin(theta0);
+    const vT = params.v0*Math.cos(theta0);
+    flightState.theta = theta0;
+    flightState.trail = [];
+    flightState.vRadial = vR;
+    flightState.vTangential = vT;
+    if(Math.abs(vR) < 0.02){
+      // near-perfectly tangential shot: essentially no shock, straight into the swing
+      flightState.phase = 'swing';
+      flightState.omega = vT/params.L;
+      flightState.shockPeakG = 0;
+      flightState.shockTimer = 0;
+      flightState.shockDuration = 0;
+      flightState.peakG = 0;
+      flightState.pulseT = -1;
+    } else {
+      const a = (vR*vR) / (2*Math.max(params.eStretch,0.001));
+      flightState.phase = 'shock';
+      flightState.omega = 0;
+      flightState.shockPeakG = a/G;
+      flightState.shockDuration = Math.max(2*Math.max(params.eStretch,0.001)/Math.abs(vR), 0.06);
+      flightState.shockTimer = 0;
+      flightState.peakG = flightState.shockPeakG;
+      flightState.pulseT = 0;
+    }
   }
 
   // ---------- canvas sizing ----------
@@ -597,6 +718,10 @@
     ctx.arc(bx, by, 7, 0, Math.PI*2);
     ctx.fill();
 
+    const speedNow = Math.abs(params.L*swingState.omega);
+    const gNow = (params.mass*G*Math.cos(swingState.theta) + params.mass*params.L*swingState.omega*swingState.omega) / (params.mass*G);
+    drawSwingVectors(bx, by, swingState.theta, swingState.omega, speedNow, gNow);
+
     captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°`;
     phaseLabel.textContent = 'swingt';
   }
@@ -654,16 +779,256 @@
     ctx.lineTo(anchorX, py-16);
     ctx.stroke();
 
+    if(vectorsEnabled){
+      const baseLen = 34, maxV = 90, pxPerMS = 4.2, maxForcePx = 150;
+      let liveG = 1;
+      if(catchState.phase === 'fall') liveG = 0;
+      else if(catchState.phase === 'stop') liveG = catchState.aConst/G;
+      // Zwaartekracht: altijd omlaag
+      drawLabeledArrow(anchorX, py, anchorX, py+baseLen, VEC.gravity, 2.4, 'Fz');
+      // Spankracht: alleen zichtbaar zolang de web strak staat (stop/settled), omhoog
+      if(catchState.phase !== 'fall'){
+        const tLen = Math.min(maxForcePx, baseLen*Math.max(liveG,0));
+        drawLabeledArrow(anchorX, py, anchorX, py-tLen, VEC.tension, 2.4, 'Fspan');
+      }
+      // Snelheid: verticaal, richting volgt teken van v
+      const vLen = Math.min(maxV, Math.abs(catchState.v)*pxPerMS);
+      if(vLen > 1.5){
+        const vSign = catchState.v >= 0 ? 1 : -1;
+        drawLabeledArrow(anchorX, py, anchorX, py+vSign*vLen, VEC.v, 2.4, 'v');
+      }
+      drawVectorLegend([
+        {c:VEC.v, t:'snelheid v'},
+        {c:VEC.gravity, t:'zwaartekracht Fz'},
+        {c:VEC.tension, t:'spankracht Fspan'}
+      ]);
+    }
+
     captionLeft.textContent = `h = ${fmt(params.h,1)} m · d = ${fmt(params.d,2)} m`;
     phaseLabel.textContent = catchState.phase === 'fall' ? 'vrije val'
       : catchState.phase === 'stop' ? 'afremmen'
       : 'stilstand';
   }
 
+  // ---------- drawing: flight-shoot ----------
+  function drawArrow(x1,y1,x2,y2,color,lw){
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = lw;
+    ctx.beginPath();
+    ctx.moveTo(x1,y1);
+    ctx.lineTo(x2,y2);
+    ctx.stroke();
+    const ang = Math.atan2(y2-y1, x2-x1);
+    const headLen = 6;
+    ctx.beginPath();
+    ctx.moveTo(x2,y2);
+    ctx.lineTo(x2 - headLen*Math.cos(ang-0.4), y2 - headLen*Math.sin(ang-0.4));
+    ctx.lineTo(x2 - headLen*Math.cos(ang+0.4), y2 - headLen*Math.sin(ang+0.4));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // ---------- vector visualisatie ----------
+  function drawLabeledArrow(x1,y1,x2,y2,color,lw,label){
+    const dx = x2-x1, dy = y2-y1;
+    const len = Math.hypot(dx,dy);
+    if(len < 1.5) return; // te kort om zinvol te tekenen
+    ctx.save();
+    // witte outline onder de pijl zodat hij tegen elke achtergrond leesbaar blijft
+    ctx.strokeStyle = 'rgba(11,14,19,0.9)';
+    ctx.lineWidth = lw+2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x1,y1); ctx.lineTo(x2,y2);
+    ctx.stroke();
+    ctx.restore();
+
+    drawArrow(x1,y1,x2,y2,color,lw);
+
+    if(label){
+      const ox = x2 + (dx/len)*13;
+      const oy = y2 + (dy/len)*13;
+      ctx.save();
+      ctx.font = "600 11.5px 'IBM Plex Mono', monospace";
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = dx>=0 ? 'left' : 'right';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(11,14,19,0.85)';
+      ctx.strokeText(label, ox, oy);
+      ctx.fillStyle = color;
+      ctx.fillText(label, ox, oy);
+      ctx.restore();
+    }
+  }
+
+  function drawVectorLegend(items){
+    if(!vectorsEnabled) return;
+    ctx.save();
+    ctx.font = "500 10.5px 'IBM Plex Mono', monospace";
+    let x = 12, y = 18;
+    // achtergrondkader
+    const w = 158, h = items.length*17 + 10;
+    ctx.fillStyle = 'rgba(11,14,19,0.62)';
+    ctx.strokeStyle = 'rgba(138,143,156,0.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(6, 8, w, h, 7); else ctx.rect(6,8,w,h);
+    ctx.fill(); ctx.stroke();
+    items.forEach(it=>{
+      ctx.fillStyle = it.c;
+      ctx.fillRect(x, y-4, 16, 3.5);
+      ctx.fillStyle = '#dfe2e9';
+      ctx.textAlign='left'; ctx.textBaseline='middle';
+      ctx.fillText(it.t, x+22, y-2);
+      y += 17;
+    });
+    ctx.restore();
+  }
+
+  // Tekent snelheid, zwaartekracht en spankracht als pijlen vanaf punt (x,y).
+  // thetaFromVertical: hoek van de web/lijn t.o.v. verticaal (rad)
+  // signedOmega: hoeksnelheid met teken (voor de bewegingsrichting van v)
+  // speed: |v| in m/s, liveGforce: huidige spankracht uitgedrukt in g (T / (m·g))
+  function drawSwingVectors(x, y, thetaFromVertical, signedOmega, speed, liveGforce){
+    if(!vectorsEnabled) return;
+    const pxPerMS = 4.2, maxV = 90;
+    const baseLen = 34; // px die overeenkomt met 1 g (referentie: zwaartekracht)
+    const maxForcePx = 150;
+
+    // Zwaartekracht: altijd recht naar beneden, lengte = referentie voor 1 g
+    drawLabeledArrow(x, y, x, y+baseLen, VEC.gravity, 2.4, 'Fz');
+
+    // Spankracht (langs de web, richting het ophangpunt)
+    const towardAnchorX = -Math.sin(thetaFromVertical);
+    const towardAnchorY = -Math.cos(thetaFromVertical);
+    const tLen = Math.min(maxForcePx, baseLen*Math.max(liveGforce,0));
+    drawLabeledArrow(x, y, x+towardAnchorX*tLen, y+towardAnchorY*tLen, VEC.tension, 2.4, 'Fspan');
+
+    // Snelheid: raaklijn aan de cirkelbaan, richting volgt teken van omega
+    const tangX = Math.cos(thetaFromVertical), tangY = -Math.sin(thetaFromVertical);
+    const dirSign = signedOmega >= 0 ? 1 : -1;
+    const vLen = Math.min(maxV, speed*pxPerMS);
+    drawLabeledArrow(x, y, x+tangX*dirSign*vLen, y+tangY*dirSign*vLen, VEC.v, 2.4, 'v');
+
+    drawVectorLegend([
+      {c:VEC.v, t:'snelheid v'},
+      {c:VEC.gravity, t:'zwaartekracht Fz'},
+      {c:VEC.tension, t:'spankracht Fspan'}
+    ]);
+  }
+
+  function drawFlight(){
+    ctx.clearRect(0,0,cw,ch);
+    const anchorX = cw*0.5, anchorY = ch*0.10;
+    const scale = (ch*0.82) / params.L;
+    const s = flightState;
+
+    ctx.save();
+    ctx.strokeStyle = 'rgba(138,143,156,0.25)';
+    ctx.setLineDash([2,5]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(anchorX, anchorY, params.L*scale, 0, Math.PI);
+    ctx.stroke();
+    ctx.restore();
+
+    s.trail.forEach((p,i)=>{
+      const alpha = (i/s.trail.length) * 0.35;
+      ctx.beginPath();
+      ctx.fillStyle = `rgba(216,168,87,${alpha})`;
+      ctx.arc(p.x, p.y, 3, 0, Math.PI*2);
+      ctx.fill();
+    });
+
+    const bx = anchorX + params.L*scale*Math.sin(s.theta);
+    const by = anchorY + params.L*scale*Math.cos(s.theta);
+
+    ctx.fillStyle = '#5b6270';
+    ctx.fillRect(anchorX-16, anchorY-8, 32, 8);
+
+    ctx.beginPath();
+    ctx.moveTo(anchorX, anchorY);
+    ctx.lineTo(bx, by);
+    if(s.phase === 'shock'){
+      ctx.strokeStyle = '#ff5a3d';
+      ctx.lineWidth = 3;
+    } else {
+      ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent-web').trim();
+      ctx.lineWidth = 2.2;
+    }
+    ctx.stroke();
+
+    if(s.pulseT >= 0){
+      const t = s.pulseT;
+      const radius = 6 + t*50;
+      const alpha = Math.max(0, 0.7 - t*1.1);
+      ctx.beginPath();
+      ctx.strokeStyle = `rgba(255,90,61,${alpha})`;
+      ctx.lineWidth = 2;
+      ctx.arc(bx, by, radius, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    if(s.phase === 'shock' && vectorsEnabled){
+      const pxPerMS = 4.2, maxV = 90;
+      // Aankomende snelheid v0 (horizontaal, de ruwe invalssnelheid)
+      const v0Len = Math.min(maxV, Math.min(params.v0,25) * pxPerMS);
+      drawLabeledArrow(bx, by, bx + v0Len, by, 'rgba(231,229,222,0.85)', 2, 'v0');
+      // Radiale component: wordt als schok opgevangen (rood = spankracht-schok)
+      const rHatX = Math.sin(s.theta), rHatY = Math.cos(s.theta);
+      const rLen = Math.min(maxV, Math.abs(s.vRadial)*pxPerMS);
+      drawLabeledArrow(bx, by, bx + rHatX*Math.sign(s.vRadial||1)*rLen, by + rHatY*Math.sign(s.vRadial||1)*rLen, VEC.tension, 2.4, 'v_r (schok)');
+      // Tangentiële component: blijft over als startsnelheid van de swing
+      const tHatX = Math.cos(s.theta), tHatY = -Math.sin(s.theta);
+      const tLen = Math.min(maxV, Math.abs(s.vTangential)*pxPerMS);
+      drawLabeledArrow(bx, by, bx + tHatX*Math.sign(s.vTangential||1)*tLen, by + tHatY*Math.sign(s.vTangential||1)*tLen, VEC.v, 2.4, 'v_t');
+      // Zwaartekracht, ter referentie
+      drawLabeledArrow(bx, by, bx, by+34, VEC.gravity, 2.4, 'Fz');
+      drawVectorLegend([
+        {c:'rgba(231,229,222,0.85)', t:'aankomstsnelheid v0'},
+        {c:VEC.tension, t:'radiaal (schok)'},
+        {c:VEC.v, t:'tangentieel (blijft over)'},
+        {c:VEC.gravity, t:'zwaartekracht Fz'}
+      ]);
+    } else if(s.phase === 'swing'){
+      const speedNow = Math.abs(params.L*s.omega);
+      const gNow = (params.mass*G*Math.cos(s.theta) + params.mass*params.L*s.omega*s.omega) / (params.mass*G);
+      drawSwingVectors(bx, by, s.theta, s.omega, speedNow, gNow);
+    }
+
+    const tangX = Math.cos(s.theta), tangY = -Math.sin(s.theta);
+    const dirSign = s.omega >= 0 ? 1 : -1;
+    ctx.strokeStyle = '#e7e5de';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx - tangX*dirSign*16, by - tangY*dirSign*16);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.fillStyle = '#e7e5de';
+    ctx.arc(bx, by, 7, 0, Math.PI*2);
+    ctx.fill();
+
+    captionLeft.textContent = `v₀ = ${fmt(params.v0,1)} m/s · hoek = ${params.shootAngleDeg}°`;
+    phaseLabel.textContent = s.phase === 'shock' ? 'web slaat strak' : 'swingt';
+  }
+
   // ---------- physics: swing ----------
   function pendDeriv(s){ return { theta: s.omega, omega: -(G/params.L)*Math.sin(s.theta) }; }
   function rk4(dt){
     const s = swingState;
+    const k1 = pendDeriv(s);
+    const s2 = { theta: s.theta + k1.theta*dt/2, omega: s.omega + k1.omega*dt/2 };
+    const k2 = pendDeriv(s2);
+    const s3 = { theta: s.theta + k2.theta*dt/2, omega: s.omega + k2.omega*dt/2 };
+    const k3 = pendDeriv(s3);
+    const s4 = { theta: s.theta + k3.theta*dt, omega: s.omega + k3.omega*dt };
+    const k4 = pendDeriv(s4);
+    s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
+    s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
+  }
+  function rk4Generic(s, dt){
     const k1 = pendDeriv(s);
     const s2 = { theta: s.theta + k1.theta*dt/2, omega: s.omega + k1.omega*dt/2 };
     const k2 = pendDeriv(s2);
@@ -735,6 +1100,44 @@
     applyStats(Math.abs(s.v), liveG, s.peakG, peakForce);
   }
 
+  // ---------- physics: flight-shoot ----------
+  function stepFlight(dt){
+    const s = flightState;
+    let liveG, v, forceNow;
+
+    if(s.phase === 'shock'){
+      s.shockTimer += dt;
+      liveG = s.shockPeakG;
+      v = Math.abs(s.vRadial) * Math.max(0, 1 - s.shockTimer/s.shockDuration);
+      forceNow = params.mass*G*liveG;
+      if(s.pulseT >= 0){
+        s.pulseT += dt*1.4;
+        if(s.pulseT > 1) s.pulseT = -1;
+      }
+      if(s.shockTimer >= s.shockDuration){
+        s.phase = 'swing';
+        s.omega = s.vTangential/params.L;
+      }
+    } else {
+      const sub = 4;
+      for(let i=0;i<sub;i++) rk4Generic(s, dt/sub);
+      v = Math.abs(params.L*s.omega);
+      const T = params.mass*G*Math.cos(s.theta) + params.mass*params.L*s.omega*s.omega;
+      liveG = T/(params.mass*G);
+      forceNow = T;
+
+      s.trail.push({
+        x: cw*0.5 + params.L*((ch*0.82)/params.L)*Math.sin(s.theta),
+        y: ch*0.10 + params.L*((ch*0.82)/params.L)*Math.cos(s.theta)
+      });
+      if(s.trail.length > 14) s.trail.shift();
+    }
+
+    if(liveG > s.peakG) s.peakG = liveG;
+    const peakForce = params.mass*G*s.peakG;
+    applyStats(v, liveG, s.peakG, peakForce);
+  }
+
   // ---------- main loop ----------
   let last = performance.now();
   function loop(now){
@@ -743,9 +1146,12 @@
     if(mode === 'swing'){
       stepSwing(dt);
       drawSwing();
-    } else {
+    } else if(mode === 'catch'){
       stepCatch(dt);
       drawCatch();
+    } else {
+      stepFlight(dt);
+      drawFlight();
     }
     requestAnimationFrame(loop);
   }
@@ -761,6 +1167,8 @@
       swingState.peakG = g;
       drawSwing();
       applyStats(v, g, g, T);
+    } else if(mode === 'flight'){
+      staticFlightFrame();
     } else {
       const v0 = Math.sqrt(2*G*params.h);
       const a = (v0*v0)/(2*Math.max(params.d,0.001));
@@ -771,21 +1179,55 @@
       applyStats(0, a/G, a/G, params.mass*a);
     }
   }
+  function staticFlightFrame(){
+    const theta0 = params.shootAngleDeg*Math.PI/180;
+    const vR = params.v0*Math.sin(theta0);
+    const vT = params.v0*Math.cos(theta0);
+    if(Math.abs(vR) >= 0.02){
+      const a = (vR*vR)/(2*Math.max(params.eStretch,0.001));
+      flightState.phase = 'shock';
+      flightState.theta = theta0;
+      flightState.vRadial = vR;
+      flightState.vTangential = vT;
+      flightState.peakG = a/G;
+      drawFlight();
+      applyStats(Math.abs(vR), a/G, a/G, params.mass*a);
+    } else {
+      flightState.theta = 0;
+      flightState.omega = Math.sqrt(vT*vT + 2*G*params.L*(1-Math.cos(theta0)))/params.L;
+      const T = params.mass*G + params.mass*params.L*flightState.omega*flightState.omega;
+      const g = T/(params.mass*G);
+      flightState.phase = 'swing';
+      flightState.peakG = g;
+      drawFlight();
+      applyStats(Math.abs(params.L*flightState.omega), g, g, T);
+    }
+  }
 
   // ---------- UI wiring ----------
   function setMode(next){
     mode = next;
     btnSwing.classList.toggle('active', mode==='swing');
     btnCatch.classList.toggle('active', mode==='catch');
+    btnFlight.classList.toggle('active', mode==='flight');
     btnSwing.setAttribute('aria-selected', mode==='swing');
     btnCatch.setAttribute('aria-selected', mode==='catch');
-    swingControls.classList.toggle('hidden', mode!=='swing');
+    btnFlight.setAttribute('aria-selected', mode==='flight');
+    lenGroup.classList.toggle('hidden', !(mode==='swing' || mode==='flight'));
+    swingOnlyControls.classList.toggle('hidden', mode!=='swing');
     catchControls.classList.toggle('hidden', mode!=='catch');
-    resetSwing(); resetCatch();
+    flightControls.classList.toggle('hidden', mode!=='flight');
+    resetSwing(); resetCatch(); resetFlight();
     if(reducedMotion) staticFrame();
   }
   btnSwing.addEventListener('click', ()=>setMode('swing'));
   btnCatch.addEventListener('click', ()=>setMode('catch'));
+  btnFlight.addEventListener('click', ()=>setMode('flight'));
+
+  vectorToggle.addEventListener('change', ()=>{
+    vectorsEnabled = vectorToggle.checked;
+    if(reducedMotion) staticFrame();
+  });
 
   massSlider.addEventListener('input', ()=>{
     params.mass = +massSlider.value;
@@ -821,6 +1263,29 @@
     if(reducedMotion) staticFrame();
   });
 
+  v0Slider.addEventListener('input', ()=>{
+    params.v0 = +v0Slider.value;
+    v0Val.textContent = fmt(params.v0,1) + ' m/s';
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
+  shootAngleSlider.addEventListener('input', ()=>{
+    params.shootAngleDeg = +shootAngleSlider.value;
+    shootAngleVal.textContent = params.shootAngleDeg + '°';
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
+  flightStretchSlider.addEventListener('input', ()=>{
+    params.eStretch = stretchSliderToD(+flightStretchSlider.value);
+    flightStretchVal.textContent = fmt(params.eStretch,2) + ' m';
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
+  flightReplayBtn.addEventListener('click', ()=>{
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
+
   // init labels
   massVal.textContent = params.mass + ' kg';
   lenVal.textContent = params.L + ' m';
@@ -828,6 +1293,10 @@
   heightVal.textContent = fmt(params.h,1) + ' m';
   stretchSlider.value = dToStretchSlider(params.d);
   stretchVal.textContent = fmt(params.d,2) + ' m';
+  v0Val.textContent = fmt(params.v0,1) + ' m/s';
+  shootAngleVal.textContent = params.shootAngleDeg + '°';
+  flightStretchSlider.value = dToStretchSlider(params.eStretch);
+  flightStretchVal.textContent = fmt(params.eStretch,2) + ' m';
 
   fitCanvas();
   if(reducedMotion){

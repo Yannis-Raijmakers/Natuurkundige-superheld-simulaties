@@ -365,6 +365,14 @@
       </div>
 
       <div id="swingOnlyControls">
+        <label class="vector-toggle" for="elasticToggle">
+          <input type="checkbox" id="elasticToggle">
+          <span class="lbl">Web elastisch</span>
+        </label>
+        <div class="group" id="elasticControls" style="margin-top:12px;">
+          <div class="group-label">Rekafstand web <span class="val" id="swingStretchVal">0.30 m</span></div>
+          <input type="range" id="swingStretchSlider" min="0" max="100" step="1" value="55">
+        </div>
         <div class="group">
           <div class="group-label">Beginhoek (vanaf verticaal) <span class="val" id="angleVal">75°</span></div>
           <input type="range" id="angleSlider" min="10" max="90" step="1" value="75">
@@ -384,6 +392,14 @@
       </div>
 
       <div id="flightControls" class="hidden">
+        <label class="vector-toggle" for="continuousToggle">
+          <input type="checkbox" id="continuousToggle">
+          <span class="lbl">Continue zwepen (autoscroll)</span>
+        </label>
+        <div class="group" id="continuousControls" style="margin-top:12px;">
+          <div class="group-label">Afstand tussen ankers <span class="val" id="anchorDistVal">30 m</span></div>
+          <input type="range" id="anchorDistSlider" min="10" max="80" step="1" value="30">
+        </div>
         <div class="group">
           <div class="group-label">Aanvangssnelheid v₀ <span class="val" id="v0Val">10.0 m/s</span></div>
           <input type="range" id="v0Slider" min="2" max="25" step="0.5" value="10">
@@ -465,6 +481,14 @@
   const shootAngleSlider = document.getElementById('shootAngleSlider');
   const flightStretchSlider = document.getElementById('flightStretchSlider');
   const flightReplayBtn = document.getElementById('flightReplayBtn');
+  const elasticToggle = document.getElementById('elasticToggle');
+  const elasticControls = document.getElementById('elasticControls');
+  const swingStretchSlider = document.getElementById('swingStretchSlider');
+  const swingStretchVal = document.getElementById('swingStretchVal');
+  const continuousToggle = document.getElementById('continuousToggle');
+  const continuousControls = document.getElementById('continuousControls');
+  const anchorDistSlider = document.getElementById('anchorDistSlider');
+  const anchorDistVal = document.getElementById('anchorDistVal');
   const massVal = document.getElementById('massVal');
   const lenVal = document.getElementById('lenVal');
   const angleVal = document.getElementById('angleVal');
@@ -495,7 +519,11 @@
     d: 0.30,
     v0: 10,
     shootAngleDeg: 30,
-    eStretch: 0.30
+    eStretch: 0.30,
+    elastic: false,
+    sStretch: 0.30,
+    continuous: false,
+    anchorDist: 30
   };
 
   function stretchSliderToD(pct){
@@ -509,7 +537,7 @@
   }
 
   // ---------- swing state ----------
-  const swingState = { theta: params.angleDeg*Math.PI/180, omega: 0, peakG: 0, trail: [] };
+  const swingState = { theta: params.angleDeg*Math.PI/180, omega: 0, peakG: 0, trail: [], r: 0, dr: 0 };
 
   // ---------- catch state ----------
   const catchState = { phase:'fall', y:0, v:0, aConst:0, peakG:0, pulseT:-1 };
@@ -520,13 +548,15 @@
   // gets arrested as a shock; the tangential component (v0*cosθ) survives as
   // the initial swing speed. θ=0 (directly below the anchor) = perfect, shockless
   // shot; θ=90° (level with the anchor) = worst case, all speed absorbed as shock.
-  const flightState = { phase:'swing', theta:0, omega:0, peakG:0, trail:[], shockPeakG:0, shockTimer:0, shockDuration:0, pulseT:-1, vRadial:0, vTangential:0 };
+  const flightState = { phase:'swing', theta:0, omega:0, peakG:0, trail:[], shockPeakG:0, shockTimer:0, shockDuration:0, pulseT:-1, vRadial:0, vTangential:0, continuousIdx:0, anchors:[], scrollOffset:0, lastCrossedVertical:false };
 
   function resetSwing(){
     swingState.theta = params.angleDeg*Math.PI/180;
     swingState.omega = 0;
     swingState.peakG = 0;
     swingState.trail = [];
+    swingState.r = 0;
+    swingState.dr = 0;
   }
   function resetCatch(){
     catchState.phase='fall';
@@ -544,6 +574,11 @@
     flightState.trail = [];
     flightState.vRadial = vR;
     flightState.vTangential = vT;
+    flightState.continuousIdx = 0;
+    flightState.anchors = [];
+    flightState.scrollOffset = 0;
+    flightState.lastCrossedVertical = false;
+    flightState.swingTimer = 0;
     if(Math.abs(vR) < 0.02){
       // near-perfectly tangential shot: essentially no shock, straight into the swing
       flightState.phase = 'swing';
@@ -667,6 +702,7 @@
     const anchorX = cw*0.5, anchorY = ch*0.10;
     const scale = (ch*0.82) / params.L;
     const theta0 = params.angleDeg*Math.PI/180;
+    const r = params.elastic ? swingState.r : params.L;
 
     // guide arc
     ctx.save();
@@ -688,21 +724,36 @@
       ctx.fill();
     });
 
-    const bx = anchorX + params.L*scale*Math.sin(swingState.theta);
-    const by = anchorY + params.L*scale*Math.cos(swingState.theta);
+    const bx = anchorX + r*scale*Math.sin(swingState.theta);
+    const by = anchorY + r*scale*Math.cos(swingState.theta);
 
     // anchor mount
     ctx.fillStyle = '#5b6270';
     ctx.fillRect(anchorX-16, anchorY-8, 32, 8);
 
-    // web line
-    ctx.strokeStyle = 'var(--accent-web)';
-    ctx.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent-web').trim();
-    ctx.lineWidth = 2.2;
+    // web line - show stretch when elastic
+    const webColor = getComputedStyle(document.documentElement).getPropertyValue('--accent-web').trim();
+    ctx.strokeStyle = webColor;
+    ctx.lineWidth = params.elastic ? 3 : 2.2;
     ctx.beginPath();
     ctx.moveTo(anchorX, anchorY);
     ctx.lineTo(bx, by);
     ctx.stroke();
+
+    // show rest length guide when elastic
+    if(params.elastic){
+      const restX = anchorX + params.L*scale*Math.sin(swingState.theta);
+      const restY = anchorY + params.L*scale*Math.cos(swingState.theta);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(216,168,87,0.3)';
+      ctx.setLineDash([3,4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(anchorX, anchorY);
+      ctx.lineTo(restX, restY);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // figure: head + lean body
     const tangX = Math.cos(swingState.theta), tangY = -Math.sin(swingState.theta);
@@ -718,11 +769,12 @@
     ctx.arc(bx, by, 7, 0, Math.PI*2);
     ctx.fill();
 
-    const speedNow = Math.abs(params.L*swingState.omega);
-    const gNow = (params.mass*G*Math.cos(swingState.theta) + params.mass*params.L*swingState.omega*swingState.omega) / (params.mass*G);
+    const speedNow = Math.abs(r*swingState.omega);
+    const ext = Math.max(0, swingState.r - params.L);
+    const gNow = (params.mass*G*Math.cos(swingState.theta) + params.mass*r*swingState.omega*swingState.omega + (params.mass*G/params.sStretch)*ext) / (params.mass*G);
     drawSwingVectors(bx, by, swingState.theta, swingState.omega, speedNow, gNow);
 
-    captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°`;
+    captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°${params.elastic ? ' · elastisch' : ' · ideaal'}`;
     phaseLabel.textContent = 'swingt';
   }
 
@@ -920,16 +972,42 @@
 
   function drawFlight(){
     ctx.clearRect(0,0,cw,ch);
-    const anchorX = cw*0.5, anchorY = ch*0.10;
+    const anchorY = ch*0.10;
     const scale = (ch*0.82) / params.L;
     const s = flightState;
+
+    // Draw all anchors for continuous mode
+    if(params.continuous){
+      ctx.save();
+      ctx.fillStyle = 'rgba(91,98,112,0.5)';
+      for(let i = 0; i < s.anchors.length; i++){
+        const ax = s.anchors[i] - s.scrollOffset;
+        if(ax > -50 && ax < cw + 50){
+          ctx.fillRect(ax-12, anchorY-6, 24, 6);
+        }
+      }
+      ctx.restore();
+    }
+
+    // Guide arc for current swing
+    let currentAnchorX;
+    if(params.continuous){
+      // During shock phase, use previous anchor (web still attached to it)
+      const trailAnchorIdx = (s.phase === 'shock' && s.continuousIdx > 0)
+        ? s.continuousIdx - 1 : s.continuousIdx;
+      currentAnchorX = (s.anchors[trailAnchorIdx] !== undefined)
+        ? s.anchors[trailAnchorIdx] - s.scrollOffset
+        : cw*0.5;
+    } else {
+      currentAnchorX = cw*0.5;
+    }
 
     ctx.save();
     ctx.strokeStyle = 'rgba(138,143,156,0.25)';
     ctx.setLineDash([2,5]);
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(anchorX, anchorY, params.L*scale, 0, Math.PI);
+    ctx.arc(currentAnchorX, anchorY, params.L*scale, 0, Math.PI);
     ctx.stroke();
     ctx.restore();
 
@@ -941,14 +1019,25 @@
       ctx.fill();
     });
 
-    const bx = anchorX + params.L*scale*Math.sin(s.theta);
+    const bx = currentAnchorX + params.L*scale*Math.sin(s.theta);
     const by = anchorY + params.L*scale*Math.cos(s.theta);
 
-    ctx.fillStyle = '#5b6270';
-    ctx.fillRect(anchorX-16, anchorY-8, 32, 8);
+    // Active anchor highlight
+    if(params.continuous){
+      const activeIdx = (s.phase === 'shock' && s.continuousIdx > 0)
+        ? s.continuousIdx - 1 : s.continuousIdx;
+      const activeAx = s.anchors[activeIdx] - s.scrollOffset;
+      ctx.save();
+      ctx.fillStyle = '#5b6270';
+      ctx.fillRect(activeAx-16, anchorY-8, 32, 8);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#5b6270';
+      ctx.fillRect(currentAnchorX-16, anchorY-8, 32, 8);
+    }
 
     ctx.beginPath();
-    ctx.moveTo(anchorX, anchorY);
+    ctx.moveTo(currentAnchorX, anchorY);
     ctx.lineTo(bx, by);
     if(s.phase === 'shock'){
       ctx.strokeStyle = '#ff5a3d';
@@ -972,18 +1061,14 @@
 
     if(s.phase === 'shock' && vectorsEnabled){
       const pxPerMS = 4.2, maxV = 90;
-      // Aankomende snelheid v0 (horizontaal, de ruwe invalssnelheid)
       const v0Len = Math.min(maxV, Math.min(params.v0,25) * pxPerMS);
       drawLabeledArrow(bx, by, bx + v0Len, by, 'rgba(231,229,222,0.85)', 2, 'v0');
-      // Radiale component: wordt als schok opgevangen (rood = spankracht-schok)
       const rHatX = Math.sin(s.theta), rHatY = Math.cos(s.theta);
       const rLen = Math.min(maxV, Math.abs(s.vRadial)*pxPerMS);
       drawLabeledArrow(bx, by, bx + rHatX*Math.sign(s.vRadial||1)*rLen, by + rHatY*Math.sign(s.vRadial||1)*rLen, VEC.tension, 2.4, 'v_r (schok)');
-      // Tangentiële component: blijft over als startsnelheid van de swing
       const tHatX = Math.cos(s.theta), tHatY = -Math.sin(s.theta);
       const tLen = Math.min(maxV, Math.abs(s.vTangential)*pxPerMS);
       drawLabeledArrow(bx, by, bx + tHatX*Math.sign(s.vTangential||1)*tLen, by + tHatY*Math.sign(s.vTangential||1)*tLen, VEC.v, 2.4, 'v_t');
-      // Zwaartekracht, ter referentie
       drawLabeledArrow(bx, by, bx, by+34, VEC.gravity, 2.4, 'Fz');
       drawVectorLegend([
         {c:'rgba(231,229,222,0.85)', t:'aankomstsnelheid v0'},
@@ -1010,7 +1095,7 @@
     ctx.arc(bx, by, 7, 0, Math.PI*2);
     ctx.fill();
 
-    captionLeft.textContent = `v₀ = ${fmt(params.v0,1)} m/s · hoek = ${params.shootAngleDeg}°`;
+    captionLeft.textContent = `v₀ = ${fmt(params.v0,1)} m/s · hoek = ${params.shootAngleDeg}°${params.continuous ? ' · continue' : ''}`;
     phaseLabel.textContent = s.phase === 'shock' ? 'web slaat strak' : 'swingt';
   }
 
@@ -1039,18 +1124,54 @@
     s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
     s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
   }
+  function elasticPendDeriv(s){
+    const k = params.mass * G / params.sStretch;
+    const L = params.L;
+    const m = params.mass;
+    const r = s.r;
+    const dr = s.dr;
+    const theta = s.theta;
+    const omega = s.omega;
+    const ext = Math.max(0, r - L);
+    const ddtheta = (r > 0.01) ? (-2*dr*omega/r - (G/r)*Math.sin(theta)) : 0;
+    const ddr = r*omega*omega + G*Math.cos(theta) - (k/m)*ext;
+    return { theta: omega, omega: ddtheta, r: dr, dr: ddr };
+  }
+  function rk4Elastic(dt){
+    const s = swingState;
+    const k1 = elasticPendDeriv(s);
+    const s2 = { theta: s.theta+k1.theta*dt/2, omega: s.omega+k1.omega*dt/2, r: s.r+k1.r*dt/2, dr: s.dr+k1.dr*dt/2 };
+    const k2 = elasticPendDeriv(s2);
+    const s3 = { theta: s.theta+k2.theta*dt/2, omega: s.omega+k2.omega*dt/2, r: s.r+k2.r*dt/2, dr: s.dr+k2.dr*dt/2 };
+    const k3 = elasticPendDeriv(s3);
+    const s4 = { theta: s.theta+k3.theta*dt, omega: s.omega+k3.omega*dt, r: s.r+k3.r*dt, dr: s.dr+k3.dr*dt };
+    const k4 = elasticPendDeriv(s4);
+    s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
+    s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
+    s.r += (dt/6)*(k1.r+2*k2.r+2*k3.r+k4.r);
+    s.dr += (dt/6)*(k1.dr+2*k2.dr+2*k3.dr+k4.dr);
+    if(s.r < params.L) { s.r = params.L; s.dr = Math.max(0, s.dr); }
+  }
   function stepSwing(dt){
     const sub = 4;
-    for(let i=0;i<sub;i++) rk4(dt/sub);
+    if(params.elastic){
+      for(let i=0;i<sub;i++) rk4Elastic(dt/sub);
+    } else {
+      for(let i=0;i<sub;i++) rk4(dt/sub);
+    }
 
-    const v = Math.abs(params.L * swingState.omega);
-    const T = params.mass*G*Math.cos(swingState.theta) + params.mass*params.L*swingState.omega*swingState.omega;
-    const gforce = T/(params.mass*G);
+    const r = params.elastic ? swingState.r : params.L;
+    const v = Math.abs(r * swingState.omega);
+    const T = params.mass*G*Math.cos(swingState.theta) + params.mass*r*swingState.omega*swingState.omega;
+    const ext = Math.max(0, swingState.r - params.L);
+    const k = params.mass * G / params.sStretch;
+    const T_total = T + k*ext;
+    const gforce = T_total/(params.mass*G);
     if(gforce > swingState.peakG) swingState.peakG = gforce;
 
     swingState.trail.push({
-      x: cw*0.5 + params.L*((ch*0.82)/params.L)*Math.sin(swingState.theta),
-      y: ch*0.10 + params.L*((ch*0.82)/params.L)*Math.cos(swingState.theta)
+      x: cw*0.5 + r*((ch*0.82)/params.L)*Math.sin(swingState.theta),
+      y: ch*0.10 + r*((ch*0.82)/params.L)*Math.cos(swingState.theta)
     });
     if(swingState.trail.length > 14) swingState.trail.shift();
 
@@ -1104,6 +1225,19 @@
   function stepFlight(dt){
     const s = flightState;
     let liveG, v, forceNow;
+    const anchorY = ch*0.10;
+    const scale = (ch*0.82) / params.L;
+
+    // Generate anchors for continuous mode
+    if(params.continuous){
+      const maxAnchors = 50;
+      while(s.anchors.length < maxAnchors){
+        const baseAnchorX = cw*0.5 + s.anchors.length*params.anchorDist;
+        s.anchors.push(baseAnchorX);
+      }
+      // Ensure currentIdx is valid
+      if(s.continuousIdx >= s.anchors.length) s.continuousIdx = s.anchors.length - 1;
+    }
 
     if(s.phase === 'shock'){
       s.shockTimer += dt;
@@ -1117,6 +1251,8 @@
       if(s.shockTimer >= s.shockDuration){
         s.phase = 'swing';
         s.omega = s.vTangential/params.L;
+        s.swingTimer = 0;
+        s.lastCrossedVertical = false;
       }
     } else {
       const sub = 4;
@@ -1126,10 +1262,78 @@
       liveG = T/(params.mass*G);
       forceNow = T;
 
-      s.trail.push({
-        x: cw*0.5 + params.L*((ch*0.82)/params.L)*Math.sin(s.theta),
-        y: ch*0.10 + params.L*((ch*0.82)/params.L)*Math.cos(s.theta)
-      });
+      // Continuous mode: track swing and switch anchors
+      if(params.continuous){
+        s.swingTimer = (s.swingTimer || 0) + dt;
+
+        // Detect crossing theta=0 from negative to positive (moving right = forward)
+        const prevTheta = s.theta - s.omega*dt;
+        if(prevTheta < 0 && s.theta >= 0 && s.omega > 0.3 && s.swingTimer > 0.5){
+          // Switch to next anchor
+          s.continuousIdx++;
+          if(s.continuousIdx < s.anchors.length - 1){
+            // Spider's world position (relative to previous anchor)
+            const prevAnchorX = s.anchors[s.continuousIdx-1];
+            const bx = prevAnchorX + params.L*scale*Math.sin(s.theta);
+            const by = anchorY + params.L*scale*Math.cos(s.theta);
+
+            // Current velocity (horizontal at bottom of swing)
+            const currentV = params.L * Math.abs(s.omega);
+            const direction = s.omega >= 0 ? 1 : -1;
+            const vx = currentV * direction;
+            const vy = 0;
+
+            // New anchor position
+            const newAnchorX = s.anchors[s.continuousIdx];
+            const dx = newAnchorX - bx;
+            const dy = anchorY - by;
+            const dist = Math.hypot(dx, dy);
+            const angleToNewAnchor = Math.atan2(dx, dy);
+
+            // Radial and tangential components relative to new anchor
+            const nx = dx / dist;
+            const ny = dy / dist;
+            s.vRadial = Math.abs(vx*nx);
+            s.vTangential = Math.abs(vx*(-ny));
+
+            // Start new shock phase
+            if(s.vRadial > 0.1){
+              const a = (s.vRadial*s.vRadial) / (2*Math.max(params.eStretch, 0.001));
+              s.shockPeakG = a/G;
+              s.shockDuration = Math.max(2*Math.max(params.eStretch, 0.001)/s.vRadial, 0.06);
+              s.shockTimer = 0;
+              s.pulseT = 0;
+              s.theta = angleToNewAnchor;
+            } else {
+              s.theta = angleToNewAnchor;
+              s.omega = s.vTangential / params.L;
+              s.shockPeakG = 0;
+              s.shockDuration = 0;
+              s.shockTimer = 0;
+              s.pulseT = -1;
+            }
+            s.swingTimer = 0;
+            s.peakG = Math.max(s.peakG, s.shockPeakG);
+
+            // Update scroll offset to keep spider visually centered
+            s.scrollOffset += params.anchorDist;
+          }
+        }
+
+        // Add trail - use previous anchor during shock, current during swing
+        const trailAnchorIdx = (s.phase === 'shock' && s.continuousIdx > 0)
+          ? s.continuousIdx - 1 : s.continuousIdx;
+        const visualAnchorX = s.anchors[trailAnchorIdx] - s.scrollOffset;
+        s.trail.push({
+          x: (cw*0.5) + params.L*((ch*0.82)/params.L)*Math.sin(s.theta) + (visualAnchorX - cw*0.5),
+          y: anchorY + params.L*((ch*0.82)/params.L)*Math.cos(s.theta)
+        });
+      } else {
+        s.trail.push({
+          x: cw*0.5 + params.L*((ch*0.82)/params.L)*Math.sin(s.theta),
+          y: ch*0.10 + params.L*((ch*0.82)/params.L)*Math.cos(s.theta)
+        });
+      }
       if(s.trail.length > 14) s.trail.shift();
     }
 
@@ -1161,12 +1365,21 @@
     if(mode === 'swing'){
       swingState.theta = 0; // bottom of swing = peak g moment
       swingState.omega = Math.sqrt(2*G*params.L*(1-Math.cos(params.angleDeg*Math.PI/180)))/params.L;
+      swingState.r = params.L;
+      swingState.dr = 0;
       const v = Math.abs(params.L*swingState.omega);
       const T = params.mass*G + params.mass*params.L*swingState.omega*swingState.omega;
-      const g = T/(params.mass*G);
+      let peakForce = T;
+      if(params.elastic){
+        const ext = params.sStretch;
+        const k = params.mass * G / params.sStretch;
+        peakForce = T + k*ext;
+        swingState.r = params.L + ext;
+      }
+      const g = peakForce/(params.mass*G);
       swingState.peakG = g;
       drawSwing();
-      applyStats(v, g, g, T);
+      applyStats(v, g, g, peakForce);
     } else if(mode === 'flight'){
       staticFlightFrame();
     } else {
@@ -1217,6 +1430,8 @@
     swingOnlyControls.classList.toggle('hidden', mode!=='swing');
     catchControls.classList.toggle('hidden', mode!=='catch');
     flightControls.classList.toggle('hidden', mode!=='flight');
+    elasticControls.style.display = (mode==='swing' && params.elastic) ? 'block' : 'none';
+    continuousControls.style.display = (mode==='flight' && params.continuous) ? 'block' : 'none';
     resetSwing(); resetCatch(); resetFlight();
     if(reducedMotion) staticFrame();
   }
@@ -1226,6 +1441,19 @@
 
   vectorToggle.addEventListener('change', ()=>{
     vectorsEnabled = vectorToggle.checked;
+    if(reducedMotion) staticFrame();
+  });
+
+  elasticToggle.addEventListener('change', ()=>{
+    params.elastic = elasticToggle.checked;
+    elasticControls.style.display = params.elastic ? 'block' : 'none';
+    resetSwing();
+    if(reducedMotion) staticFrame();
+  });
+  swingStretchSlider.addEventListener('input', ()=>{
+    params.sStretch = stretchSliderToD(+swingStretchSlider.value);
+    swingStretchVal.textContent = fmt(params.sStretch,2) + ' m';
+    resetSwing();
     if(reducedMotion) staticFrame();
   });
 
@@ -1285,6 +1513,18 @@
     resetFlight();
     if(reducedMotion) staticFrame();
   });
+  continuousToggle.addEventListener('change', ()=>{
+    params.continuous = continuousToggle.checked;
+    continuousControls.style.display = params.continuous ? 'block' : 'none';
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
+  anchorDistSlider.addEventListener('input', ()=>{
+    params.anchorDist = +anchorDistSlider.value;
+    anchorDistVal.textContent = params.anchorDist + ' m';
+    resetFlight();
+    if(reducedMotion) staticFrame();
+  });
 
   // init labels
   massVal.textContent = params.mass + ' kg';
@@ -1297,6 +1537,11 @@
   shootAngleVal.textContent = params.shootAngleDeg + '°';
   flightStretchSlider.value = dToStretchSlider(params.eStretch);
   flightStretchVal.textContent = fmt(params.eStretch,2) + ' m';
+  swingStretchSlider.value = dToStretchSlider(params.sStretch);
+  swingStretchVal.textContent = fmt(params.sStretch,2) + ' m';
+  anchorDistVal.textContent = params.anchorDist + ' m';
+  elasticControls.style.display = 'none';
+  continuousControls.style.display = 'none';
 
   fitCanvas();
   if(reducedMotion){

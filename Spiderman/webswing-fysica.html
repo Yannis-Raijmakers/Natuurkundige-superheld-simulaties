@@ -316,6 +316,41 @@
   }
   .vector-toggle span.lbl{color:var(--text);}
 
+  .toggle-row{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px 10px;
+    margin-bottom:2px;
+  }
+  .toggle-row .vector-toggle{margin-left:0;}
+
+  .formula-panel{
+    margin-top:18px;
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12.5px;
+    line-height:1.7;
+    color:var(--text-dim);
+  }
+  .formula-panel-title{
+    font-size:11px;
+    letter-spacing:0.06em;
+    text-transform:uppercase;
+    color:var(--accent-web);
+    margin-bottom:12px;
+  }
+  .formula-block{margin-bottom:16px;}
+  .formula-block:last-child{margin-bottom:0;}
+  .formula-block h4{
+    margin:0 0 6px;
+    font-size:13px;
+    color:var(--text);
+    font-weight:600;
+    font-family:'Space Grotesk', sans-serif;
+    letter-spacing:-0.005em;
+  }
+  .formula-line{margin:3px 0;color:var(--text-dim);}
+  .formula-line.formula-sub{color:var(--safe);}
+
   .hidden{display:none !important;}
 
   @media (prefers-reduced-motion: reduce){
@@ -338,6 +373,10 @@
     <label class="vector-toggle" for="vectorToggle">
       <input type="checkbox" id="vectorToggle">
       <span class="lbl">Toon krachtvectoren</span>
+    </label>
+    <label class="vector-toggle" for="formulaToggle">
+      <input type="checkbox" id="formulaToggle">
+      <span class="lbl">Toon formules</span>
     </label>
   </header>
 
@@ -365,10 +404,16 @@
       </div>
 
       <div id="swingOnlyControls">
-        <label class="vector-toggle" for="elasticToggle">
-          <input type="checkbox" id="elasticToggle">
-          <span class="lbl">Web elastisch</span>
-        </label>
+        <div class="toggle-row">
+          <label class="vector-toggle" for="elasticToggle">
+            <input type="checkbox" id="elasticToggle">
+            <span class="lbl">Web elastisch</span>
+          </label>
+          <label class="vector-toggle" for="resistanceToggle">
+            <input type="checkbox" id="resistanceToggle">
+            <span class="lbl">Luchtweerstand</span>
+          </label>
+        </div>
         <div class="group" id="elasticControls" style="margin-top:12px;">
           <div class="group-label">Rekafstand web <span class="val" id="swingStretchVal">0.30 m</span></div>
           <input type="range" id="swingStretchSlider" min="0" max="100" step="1" value="55">
@@ -446,10 +491,17 @@
     </section>
   </main>
 
+  <section class="panel formula-panel hidden" id="formulaPanel">
+    <div class="formula-panel-title">Actieve formules — live ingevuld met de huidige waarden</div>
+    <div id="formulaContent"></div>
+  </section>
+
   <footer>
     model · pendulum: T = mg·cosθ + mLω² (ideale, ongedempte slinger, onafhankelijk van massa voor de beweging zelf)<br>
     model · vangmoment: v = √(2gh), afremversnelling a = v²/(2d), F = m·a (constante-deceleratie benadering)<br>
     model · inschieten tijdens vlucht: radiale snelheidscomponent (v₀·sinθ) wordt als schok geabsorbeerd, tangentiële component (v₀·cosθ) gaat door als startsnelheid van de swing<br>
+    model · luchtweerstand (optioneel bij slingerbeweging, altijd actief tijdens continu zwepen): d²θ/dt² = -(g/L)sinθ - b·(dθ/dt), b = dempingscoëfficiënt<br>
+    model · continu zwepen: elke webvangst behoudt een fractie R van de tangentiële snelheid (energieverlies door niet-perfecte vangst), plus eventuele radiale schok bij afwijkende hoek<br>
     materiaal · vereiste diameter uitgaande van draagkracht spinrag σ ≈ 1,1 GPa, cirkelvormige doorsnede · g = 9,81 m/s²
   </footer>
 
@@ -489,6 +541,10 @@
   const continuousControls = document.getElementById('continuousControls');
   const anchorDistSlider = document.getElementById('anchorDistSlider');
   const anchorDistVal = document.getElementById('anchorDistVal');
+  const resistanceToggle = document.getElementById('resistanceToggle');
+  const formulaToggle = document.getElementById('formulaToggle');
+  const formulaPanel = document.getElementById('formulaPanel');
+  const formulaContent = document.getElementById('formulaContent');
   const massVal = document.getElementById('massVal');
   const lenVal = document.getElementById('lenVal');
   const angleVal = document.getElementById('angleVal');
@@ -508,7 +564,15 @@
 
   let mode = 'swing'; // 'swing' | 'catch' | 'flight'
   let vectorsEnabled = false;
+  let formulasEnabled = false;
   const VEC = { v:'#4fd1ff', gravity:'#f5a623', tension:'#ff5a3d' };
+
+  // Luchtweerstand: viskeuze demping op de hoeksnelheid, dθ²/dt² krijgt een term -b·ω.
+  // Optioneel bij normale slingerbeweging, altijd actief tijdens het swingen in vlucht/continu-modus.
+  const AIR_DAMPING = 0.12; // s⁻¹
+  // Restitutiefactor: fractie van de tangentiële snelheid die overblijft na elke webvangst
+  // tijdens continu zwepen (representeert een niet perfect elastische vangst, dus energieverlies).
+  const CATCH_RESTITUTION = 0.97;
 
   // ---------- params ----------
   const params = {
@@ -523,7 +587,8 @@
     elastic: false,
     sStretch: 0.30,
     continuous: false,
-    anchorDist: 30
+    anchorDist: 30,
+    resistance: false
   };
 
   function stretchSliderToD(pct){
@@ -696,6 +761,131 @@
     updateGauge(liveG, peakG);
   }
 
+  // ---------- formulepaneel: live-uitleg van de actieve natuurkunde ----------
+  function diameterBlock(forceN){
+    return `<div class="formula-block">
+      <h4>Vereiste diameter spinrag</h4>
+      <div class="formula-line">A = F / σ, d = √(4·A/π)</div>
+      <div class="formula-line formula-sub">A = ${fmt(Math.max(forceN,0),0)} / 1,1·10⁹ = ${(Math.max(forceN,0)/SIGMA).toExponential(2)} m² → d = ${fmt(diameterMM(forceN),1)} mm</div>
+    </div>`;
+  }
+
+  function pendulumFormulaBlock(theta, omega, r, extraLabel){
+    const thetaDeg = theta*180/Math.PI;
+    const b = params.resistance ? AIR_DAMPING : 0;
+    const domega = -(G/params.L)*Math.sin(theta) - b*omega;
+    let html = `<div class="formula-block">
+      <h4>Bewegingsvergelijking${extraLabel ? ' — ' + extraLabel : ''}</h4>
+      <div class="formula-line">d²θ/dt² = −(g/L)·sin(θ)${params.resistance ? ' − b·(dθ/dt)' : ''}</div>
+      <div class="formula-line formula-sub">= −(${fmt(G,2)}/${params.L})·sin(${fmt(thetaDeg,1)}°)${params.resistance ? ` − ${AIR_DAMPING}·${fmt(omega,3)}` : ''} = ${fmt(domega,3)} rad/s²</div>`;
+    if(params.resistance){
+      html += `<div class="formula-line">b = ${AIR_DAMPING} s⁻¹ (dempingscoëfficiënt — representeert luchtweerstand)</div>`;
+    }
+    html += `</div>`;
+    return html;
+  }
+
+  function updateFormulaPanel(){
+    if(!formulasEnabled) return;
+    let html = '';
+    if(mode === 'swing'){
+      const s = swingState;
+      const r = params.elastic ? s.r : params.L;
+      const thetaDeg = s.theta*180/Math.PI;
+      const Tgrav = params.mass*G*Math.cos(s.theta) + params.mass*r*s.omega*s.omega;
+      const ext = Math.max(0, s.r - params.L);
+      const k = params.mass*G/params.sStretch;
+      const Telastic = k*ext;
+      const Ttotal = params.elastic ? Tgrav + Telastic : Tgrav;
+      const gforce = Ttotal/(params.mass*G);
+
+      html += pendulumFormulaBlock(s.theta, s.omega, r, params.elastic ? 'elastische slinger' : 'ideale slinger');
+      html += `<div class="formula-block">
+        <h4>Spankracht in het web</h4>
+        <div class="formula-line">T = m·g·cos(θ) + m·L·ω²${params.elastic ? ' + k·x' : ''}</div>
+        <div class="formula-line formula-sub">= ${fmt(params.mass,0)}·${fmt(G,2)}·cos(${fmt(thetaDeg,1)}°) + ${fmt(params.mass,0)}·${fmt(r,2)}·${fmt(s.omega,3)}²${params.elastic ? ` + ${fmt(k,0)}·${fmt(ext,3)}` : ''} = ${fmt(Ttotal,0)} N</div>
+      </div>
+      <div class="formula-block">
+        <h4>g-kracht (belasting op het lichaam)</h4>
+        <div class="formula-line">n = T / (m·g)</div>
+        <div class="formula-line formula-sub">= ${fmt(Ttotal,0)} / (${fmt(params.mass,0)}·${fmt(G,2)}) = ${fmt(gforce,2)} g</div>
+      </div>`;
+      if(params.elastic){
+        html += `<div class="formula-block">
+          <h4>Veerkracht van het elastische web</h4>
+          <div class="formula-line">F_veer = k·x, met veerconstante k = m·g / s_rek</div>
+          <div class="formula-line formula-sub">k = ${fmt(params.mass,0)}·${fmt(G,2)} / ${fmt(params.sStretch,2)} = ${fmt(k,0)} N/m</div>
+          <div class="formula-line formula-sub">huidige rek x = ${fmt(ext,3)} m → F_veer = ${fmt(Telastic,0)} N</div>
+        </div>`;
+      }
+      html += diameterBlock(Ttotal);
+    } else if(mode === 'catch'){
+      const s = catchState;
+      const v0fall = Math.sqrt(2*G*params.h);
+      const a = (v0fall*v0fall)/(2*Math.max(params.d,0.001));
+      const phaseText = s.phase === 'fall' ? 'Vrije val — nog geen spanning in het web'
+        : s.phase === 'stop' ? 'Afremfase — web staat strak, constante deceleratie'
+        : 'Stilstand — evenwicht (n = 1 g)';
+      html += `<div class="formula-block"><h4>Fase: ${phaseText}</h4></div>
+      <div class="formula-block">
+        <h4>Valsnelheid bij het vangmoment</h4>
+        <div class="formula-line">v = √(2·g·h)</div>
+        <div class="formula-line formula-sub">= √(2·${fmt(G,2)}·${fmt(params.h,1)}) = ${fmt(v0fall,2)} m/s</div>
+      </div>
+      <div class="formula-block">
+        <h4>Afremversnelling (constante-deceleratie benadering)</h4>
+        <div class="formula-line">a = v² / (2·d)</div>
+        <div class="formula-line formula-sub">= ${fmt(v0fall,2)}² / (2·${fmt(params.d,2)}) = ${fmt(a,2)} m/s²</div>
+      </div>
+      <div class="formula-block">
+        <h4>Kracht op het lichaam en g-kracht</h4>
+        <div class="formula-line">F = m·a, n = a / g</div>
+        <div class="formula-line formula-sub">F = ${fmt(params.mass,0)}·${fmt(a,2)} = ${fmt(params.mass*a,0)} N → n = ${fmt(a/G,2)} g</div>
+      </div>`;
+      html += diameterBlock(params.mass*a);
+    } else {
+      const s = flightState;
+      if(s.phase === 'shock'){
+        const vR = s.vRadial, vT = s.vTangential;
+        const a = (vR*vR)/(2*Math.max(params.eStretch,0.001));
+        html += `<div class="formula-block"><h4>Fase: web slaat strak (schokabsorptie)</h4></div>
+        <div class="formula-block">
+          <h4>Ontbinden van de aankomstsnelheid</h4>
+          <div class="formula-line">v_radiaal = v₀·sin(θ), v_tangentieel = v₀·cos(θ)</div>
+          <div class="formula-line formula-sub">v_r = ${fmt(params.v0,1)}·sin(${params.shootAngleDeg}°) = ${fmt(vR,2)} m/s (wordt geabsorbeerd als schok)</div>
+          <div class="formula-line formula-sub">v_t = ${fmt(params.v0,1)}·cos(${params.shootAngleDeg}°) = ${fmt(vT,2)} m/s (blijft over als startsnelheid van de swing)</div>
+        </div>
+        <div class="formula-block">
+          <h4>Schokversnelling en g-kracht</h4>
+          <div class="formula-line">a = v_r² / (2·e), F = m·a, n = a/g</div>
+          <div class="formula-line formula-sub">a = ${fmt(vR,2)}² / (2·${fmt(params.eStretch,2)}) = ${fmt(a,2)} m/s² → F = ${fmt(params.mass*a,0)} N → n = ${fmt(a/G,2)} g</div>
+        </div>`;
+        html += diameterBlock(params.mass*a);
+      } else {
+        const v = Math.abs(params.L*s.omega);
+        const T = params.mass*G*Math.cos(s.theta) + params.mass*params.L*s.omega*s.omega;
+        const gforce = T/(params.mass*G);
+        html += `<div class="formula-block"><h4>Fase: swingt${params.continuous ? ' (continu zwepen)' : ''}</h4></div>`;
+        html += pendulumFormulaBlock(s.theta, s.omega, params.L, 'altijd gedempt tijdens vlucht');
+        html += `<div class="formula-block">
+          <h4>Spankracht en g-kracht</h4>
+          <div class="formula-line">T = m·g·cos(θ) + m·L·ω², n = T/(m·g)</div>
+          <div class="formula-line formula-sub">T = ${fmt(T,0)} N → n = ${fmt(gforce,2)} g</div>
+        </div>`;
+        if(params.continuous){
+          html += `<div class="formula-block">
+            <h4>Energieverlies bij elke platformwissel</h4>
+            <div class="formula-line">v_tangentieel,nieuw = R · v_tangentieel,oud</div>
+            <div class="formula-line formula-sub">R = ${CATCH_RESTITUTION} → elke webvangst kost ${fmt((1-CATCH_RESTITUTION)*100,0)}% van de snelheid (niet-perfecte vangst)</div>
+            <div class="formula-line">Staat het nieuwe anker niet recht onder het lichaam? Dan volgt er bovendien een radiale schok (zie schokfase-formules).</div>
+          </div>`;
+        }
+        html += diameterBlock(T);
+      }
+    }
+    formulaContent.innerHTML = html;
+  }
+
   // ---------- drawing: swing ----------
   function drawSwing(){
     ctx.clearRect(0,0,cw,ch);
@@ -774,7 +964,7 @@
     const gNow = (params.mass*G*Math.cos(swingState.theta) + params.mass*r*swingState.omega*swingState.omega + (params.mass*G/params.sStretch)*ext) / (params.mass*G);
     drawSwingVectors(bx, by, swingState.theta, swingState.omega, speedNow, gNow);
 
-    captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°${params.elastic ? ' · elastisch' : ' · ideaal'}`;
+    captionLeft.textContent = `L = ${params.L} m · hoek = ${params.angleDeg}°${params.elastic ? ' · elastisch' : ' · ideaal'}${params.resistance ? ' · luchtweerstand' : ' · geen demping'}`;
     phaseLabel.textContent = 'swingt';
   }
 
@@ -1095,32 +1285,38 @@
     ctx.arc(bx, by, 7, 0, Math.PI*2);
     ctx.fill();
 
-    captionLeft.textContent = `v₀ = ${fmt(params.v0,1)} m/s · hoek = ${params.shootAngleDeg}°${params.continuous ? ' · continue' : ''}`;
+    captionLeft.textContent = `v₀ = ${fmt(params.v0,1)} m/s · hoek = ${params.shootAngleDeg}°${params.continuous ? ' · continue zwepen' : ''} · luchtweerstand`;
     phaseLabel.textContent = s.phase === 'shock' ? 'web slaat strak' : 'swingt';
   }
 
   // ---------- physics: swing ----------
-  function pendDeriv(s){ return { theta: s.omega, omega: -(G/params.L)*Math.sin(s.theta) }; }
+  // d²θ/dt² = -(g/L)sinθ - b·(dθ/dt). b=0 -> ideale, ongedempte slinger.
+  function pendDeriv(s, b){
+    const damping = b || 0;
+    return { theta: s.omega, omega: -(G/params.L)*Math.sin(s.theta) - damping*s.omega };
+  }
   function rk4(dt){
     const s = swingState;
-    const k1 = pendDeriv(s);
+    const b = params.resistance ? AIR_DAMPING : 0;
+    const k1 = pendDeriv(s, b);
     const s2 = { theta: s.theta + k1.theta*dt/2, omega: s.omega + k1.omega*dt/2 };
-    const k2 = pendDeriv(s2);
+    const k2 = pendDeriv(s2, b);
     const s3 = { theta: s.theta + k2.theta*dt/2, omega: s.omega + k2.omega*dt/2 };
-    const k3 = pendDeriv(s3);
+    const k3 = pendDeriv(s3, b);
     const s4 = { theta: s.theta + k3.theta*dt, omega: s.omega + k3.omega*dt };
-    const k4 = pendDeriv(s4);
+    const k4 = pendDeriv(s4, b);
     s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
     s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
   }
-  function rk4Generic(s, dt){
-    const k1 = pendDeriv(s);
+  function rk4Generic(s, dt, b){
+    const damping = b || 0;
+    const k1 = pendDeriv(s, damping);
     const s2 = { theta: s.theta + k1.theta*dt/2, omega: s.omega + k1.omega*dt/2 };
-    const k2 = pendDeriv(s2);
+    const k2 = pendDeriv(s2, damping);
     const s3 = { theta: s.theta + k2.theta*dt/2, omega: s.omega + k2.omega*dt/2 };
-    const k3 = pendDeriv(s3);
+    const k3 = pendDeriv(s3, damping);
     const s4 = { theta: s.theta + k3.theta*dt, omega: s.omega + k3.omega*dt };
-    const k4 = pendDeriv(s4);
+    const k4 = pendDeriv(s4, damping);
     s.theta += (dt/6)*(k1.theta+2*k2.theta+2*k3.theta+k4.theta);
     s.omega += (dt/6)*(k1.omega+2*k2.omega+2*k3.omega+k4.omega);
   }
@@ -1133,8 +1329,9 @@
     const theta = s.theta;
     const omega = s.omega;
     const ext = Math.max(0, r - L);
-    const ddtheta = (r > 0.01) ? (-2*dr*omega/r - (G/r)*Math.sin(theta)) : 0;
-    const ddr = r*omega*omega + G*Math.cos(theta) - (k/m)*ext;
+    const b = params.resistance ? AIR_DAMPING : 0;
+    const ddtheta = (r > 0.01) ? (-2*dr*omega/r - (G/r)*Math.sin(theta) - b*omega) : 0;
+    const ddr = r*omega*omega + G*Math.cos(theta) - (k/m)*ext - b*dr;
     return { theta: omega, omega: ddtheta, r: dr, dr: ddr };
   }
   function rk4Elastic(dt){
@@ -1256,7 +1453,7 @@
       }
     } else {
       const sub = 4;
-      for(let i=0;i<sub;i++) rk4Generic(s, dt/sub);
+      for(let i=0;i<sub;i++) rk4Generic(s, dt/sub, AIR_DAMPING);
       v = Math.abs(params.L*s.omega);
       const T = params.mass*G*Math.cos(s.theta) + params.mass*params.L*s.omega*s.omega;
       liveG = T/(params.mass*G);
@@ -1277,8 +1474,9 @@
             const bx = prevAnchorX + params.L*scale*Math.sin(s.theta);
             const by = anchorY + params.L*scale*Math.cos(s.theta);
 
-            // Current velocity (horizontal at bottom of swing)
-            const currentV = params.L * Math.abs(s.omega);
+            // Current velocity (horizontal at bottom of swing), met restitutieverlies
+            // van de vorige webvangst (niet perfect elastisch -> energieverlies)
+            const currentV = params.L * Math.abs(s.omega) * CATCH_RESTITUTION;
             const direction = s.omega >= 0 ? 1 : -1;
             const vx = currentV * direction;
             const vy = 0;
@@ -1357,6 +1555,7 @@
       stepFlight(dt);
       drawFlight();
     }
+    if(formulasEnabled) updateFormulaPanel();
     requestAnimationFrame(loop);
   }
 
@@ -1391,6 +1590,7 @@
       drawCatch();
       applyStats(0, a/G, a/G, params.mass*a);
     }
+    if(formulasEnabled) updateFormulaPanel();
   }
   function staticFlightFrame(){
     const theta0 = params.shootAngleDeg*Math.PI/180;
@@ -1441,6 +1641,17 @@
 
   vectorToggle.addEventListener('change', ()=>{
     vectorsEnabled = vectorToggle.checked;
+    if(reducedMotion) staticFrame();
+  });
+
+  formulaToggle.addEventListener('change', ()=>{
+    formulasEnabled = formulaToggle.checked;
+    formulaPanel.classList.toggle('hidden', !formulasEnabled);
+    if(formulasEnabled) updateFormulaPanel();
+  });
+
+  resistanceToggle.addEventListener('change', ()=>{
+    params.resistance = resistanceToggle.checked;
     if(reducedMotion) staticFrame();
   });
 
